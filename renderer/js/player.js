@@ -158,7 +158,7 @@ const PLAYER_UI_TARGETS = {
   ctrlBar: ['#ctrls'], progress: ['#progressWrap'], play: ['#btnPlay'],
   prevNext: ['#btnPrev', '#btnNext'], volume: ['.vol-wrap'], time: ['#timeLabel'],
   danmu: ['#btnDanmu', '#btnDanmuMenu'], audio: ['#btnAudio'], subtitle: ['#btnSub'],
-  speed: ['#btnSpeed'], pip: ['#btnPip'], shot: ['#btnShot'], rotate: ['#btnRotate'],
+  speed: ['#btnSpeed'], skip: ['#btnSkip'], pip: ['#btnPip'], shot: ['#btnShot'], rotate: ['#btnRotate'],
   webFs: ['#btnWebFs'], fullscreen: ['#btnFs'],
   titlebar: ['#ptb'], pin: ['#btnPin'], info: ['#btnInfo'], panel: ['#btnPanel']
 };
@@ -283,7 +283,7 @@ async function doSelect(startSeek) {
   S.audioTracks = []; S.embeddedSubs = []; S.mediaContainer = '';
   subtitles.reset();
   $('#btnAudio').classList.add('hidden');
-  if (!startSeek && currentLine()?.eps.length > 1) startSeek = Math.max(0, Number(S.options.skipIntro) || 0);
+  if (!startSeek && currentLine()?.eps.length > 1) startSeek = Math.max(0, skipIntroSec());
   S.skippedEnd = false;
   ExtAudio.stop();   // 换流/换集/换线：旧流的外置音频立即停
   prebuffer.stop();   // 换流/换集/换线：旧流的暂停预取立即停（已囤缓存保留，回看仍可命中）
@@ -876,6 +876,68 @@ function toggleMenu(id, renderFn) {
   if (!was) { renderFn(); menu.classList.remove('hidden'); }
 }
 
+// ===================== 片头/片尾（按影片记忆，优先于全局设置） =====================
+function workSkip() {
+  try { return store.readJSON('tvboxw_skip', {})[workHash(work)] || {}; } catch (e) { return {}; }
+}
+function skipIntroSec() {
+  const w = workSkip();
+  return w.intro != null ? Number(w.intro) || 0 : Number(S.options?.skipIntro) || 0;
+}
+function skipOutroSec() {
+  const w = workSkip();
+  return w.outro != null ? Number(w.outro) || 0 : Number(S.options?.skipOutro) || 0;
+}
+function saveWorkSkip(patch) {
+  const all = store.readJSON('tvboxw_skip', {});
+  const key = workHash(work);
+  all[key] = { ...(all[key] || {}), ...patch };
+  store.writeJSON('tvboxw_skip', all);
+}
+function fmtSkip(sec) {
+  sec = Math.max(0, Math.round(Number(sec) || 0));
+  return Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0');
+}
+function parseSkipInput(v) {
+  v = String(v || '').trim();
+  if (!v) return null;
+  if (/^\d+$/.test(v)) return Number(v);
+  const m = v.match(/^(?:(\d+):)?([0-5]?\d)$/);
+  return m ? Number(m[1] || 0) * 60 + Number(m[2]) : null;
+}
+function renderSkipMenu() {
+  const menu = $('#skipMenu');
+  menu.innerHTML = '';
+  menu.append(el('div', { class: 'cm-title' }, '片头 / 片尾设置（本片记忆）'));
+  const cur = video.currentTime || 0;
+  const dur = isFinite(video.duration) ? video.duration : 0;
+  menu.append(el('div', { class: 'cm-note' },
+    `当前 ${fmtSkip(cur)} / ${fmtSkip(dur)} · 片头 ${fmtSkip(skipIntroSec())} · 片尾 ${fmtSkip(skipOutroSec())}`));
+  menu.append(el('div', { class: 'cm-item', onclick: () => {
+    saveWorkSkip({ intro: Math.round(cur) }); showOsd('已设片头 ' + fmtSkip(cur)); renderSkipMenu();
+  } }, '以当前播放位置设为片头'));
+  menu.append(el('div', { class: 'cm-item', onclick: () => {
+    if (!dur) { showOsd('尚未获取到总时长'); return; }
+    saveWorkSkip({ outro: Math.max(0, Math.round(dur - cur)) });
+    showOsd('已设片尾 ' + fmtSkip(dur - cur)); renderSkipMenu();
+  } }, '以当前播放位置设为片尾'));
+  const introIn = el('input', { class: 'cm-input', placeholder: '片头 如 1:30 或 90', value: fmtSkip(skipIntroSec()) });
+  const outroIn = el('input', { class: 'cm-input', placeholder: '片尾 如 1:00 或 60', value: fmtSkip(skipOutroSec()) });
+  menu.append(el('div', { class: 'cm-row' }, el('span', {}, '手动片头'), introIn));
+  menu.append(el('div', { class: 'cm-row' }, el('span', {}, '手动片尾'), outroIn));
+  menu.append(el('div', { class: 'cm-item', onclick: () => {
+    const i = parseSkipInput(introIn.value), o = parseSkipInput(outroIn.value);
+    if (i == null || o == null) { showOsd('时间格式不对，如 1:30'); return; }
+    saveWorkSkip({ intro: i, outro: o }); showOsd('片头尾已保存'); renderSkipMenu();
+  } }, '保存手动时间'));
+  menu.append(el('div', { class: 'cm-item', onclick: () => {
+    const all = store.readJSON('tvboxw_skip', {});
+    delete all[workHash(work)];
+    store.writeJSON('tvboxw_skip', all);
+    showOsd('已清除本片设置'); renderSkipMenu();
+  } }, '清除本片设置（用全局）'));
+}
+
 function renderAudioMenu() {
   const menu = $('#audioMenu');
   menu.innerHTML = '';
@@ -1175,8 +1237,8 @@ $('#cancelNext').onclick = () => {
 video.addEventListener('ended', onEpisodeEnd);
 video.addEventListener('timeupdate', () => {
   if (!S.canplayed || video.paused || video.seeking || !isFinite(video.duration) || currentLine()?.eps.length < 2) return;
-  const skip = Number(S.options.skipOutro);
-  if (skip > 0 && video.duration > skip + Number(S.options.skipIntro) + 10 && video.duration - video.currentTime < skip && !S.skippedEnd) {
+  const skip = skipOutroSec();
+  if (skip > 0 && video.duration > skip + skipIntroSec() + 10 && video.duration - video.currentTime < skip && !S.skippedEnd) {
     S.skippedEnd = true;
     video.pause();
     onEpisodeEnd();
@@ -1223,6 +1285,7 @@ function applyRate(r) {
   $('#btnSpeed').textContent = S.rate === 1 ? '1.0x' : S.rate + 'x';
 }
 $('#btnSpeed').addEventListener('click', () => toggleMenu('#speedMenu', renderSpeedMenu));
+$('#btnSkip').addEventListener('click', () => toggleMenu('#skipMenu', renderSkipMenu));
 S.rate = Number(store.readJSON('tvbox_player_rate', 1));
 if (!SPEEDS.includes(S.rate)) S.rate = 1;
 $('#btnSpeed').addEventListener('dblclick', () => applyRate(1));

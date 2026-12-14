@@ -749,9 +749,20 @@ function setViewTitle(prefix) {
  * 点卡片直接打开播放器窗口（detail 模式：播放器自行拉取详情/选集/续播点），
  * 详情信息（海报/简介/来源/集数）展示在播放器右侧面板中。
  */
+function isDoubanLikeSite(site) {
+  const api = String(site?.api || '');
+  const name = String(site?.name || '');
+  return /douban|doudou|ygp|piandan/i.test(api) || /豆瓣|片单|预告/.test(name);
+}
 function openPlayerForVod(item, siteOverride, resumeFrom = null, sourceUrl = state.config?.sourceUrl) {
   if (!item || item.vod_id == null) { toast('无效的影片条目', 'err'); return; }
   const site = siteOverride || state.site;
+  // 豆瓣/片单/预告类站点只有推荐信息、没有可播线路：点影片自动用片名聚合搜索
+  if (site && isDoubanLikeSite(site) && item.vod_name) {
+    toast(`已用「${item.vod_name}」搜索可播站点`);
+    performSearch(item.vod_name);
+    return;
+  }
   if (!site || (!state.config && !site.__builtin)) { toast('请先选择源与站点', 'err'); return; }
   const siteKey = site.key || site.name;
   const siteName = site.name || site.key;

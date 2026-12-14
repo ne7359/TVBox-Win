@@ -1,7 +1,7 @@
 {
   "name": "tvbox-win",
   "productName": "QTM影视",
-  "version": "1.6.9",
+  "version": "1.7.0",
   "description": "TVBox 影视聚合 Windows 桌面版（Electron 内嵌双引擎服务，独立 exe 单文件运行）",
   "main": "main/main.js",
   "author": "QTM影视",

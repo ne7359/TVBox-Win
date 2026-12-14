@@ -250,6 +250,18 @@ app.on('render-process-gone', (_e, wc, details) => {
 });
 app.on('child-process-gone', (_e, details) => {
   logLine(`[Crash] child-process gone: ${details.type} reason=${details.reason}`);
+  if (details.type === 'GPU' && details.reason === 'crashed' && !readFlags().disableHwAccel) {
+    writeFlags({ disableHwAccel: true });
+    logLine('[Crash] GPU 崩溃，已自动关闭硬件加速，下次启动生效');
+    dialog.showMessageBox({
+      type: 'warning', title: 'QTM影视',
+      message: '显卡加速进程崩溃，已自动关闭硬件加速。',
+      detail: '请重启 QTM影视 后继续播放；如需恢复硬件加速，可在托盘菜单里重新开启。',
+      buttons: ['立即重启', '稍后']
+    }).then(({ response }) => {
+      if (response === 0) { quitting = true; app.relaunch(); app.quit(); }
+    }).catch(() => {});
+  }
 });
 process.on('uncaughtException', (err) => {
   try { logLine(`[Crash] uncaughtException: ${err && err.stack || err}`); } catch (e) {}
@@ -469,6 +481,12 @@ function writeFlags(patch) {
   } catch { return false; }
 }
 
+// 硬件加速开关：GPU 进程崩溃后自动关闭（Server 系统/老驱动常见），托盘菜单可手动切换
+if (readFlags().disableHwAccel) {
+  app.disableHardwareAcceleration();
+  try { logLine('[GPU] 硬件加速已关闭（appFlags.disableHwAccel）'); } catch (e) {}
+}
+
 // 默认：点 ✕ 最小化到托盘（引擎保持可用、下次打开秒开）；设置里可改回直接退出
 function shouldCloseToTray() {
   return readFlags().closeToTray !== false;
@@ -500,6 +518,10 @@ function createTray() {
         shell.openPath(path.join(dataRoot(), 'logs'));
       } },
       { type: 'separator' },
+      { label: readFlags().disableHwAccel ? '开启硬件加速（需重启）' : '关闭硬件加速（需重启）', click: () => {
+        writeFlags({ disableHwAccel: !readFlags().disableHwAccel });
+        quitting = true; app.relaunch(); app.quit();
+      } },
       { label: '退出', click: () => { quitting = true; app.quit(); } }
     ]);
     tray.setContextMenu(menu);
