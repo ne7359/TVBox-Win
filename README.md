@@ -66,7 +66,7 @@
 
 ### 方式一：下载安装包（推荐，无需 Node.js）
 
-到 [**Releases**](https://github.com/2efeng/TVBox_Win/releases/latest) 下载：
+到 [**Releases**](https://github.com/ne7359/TVBox-Win/releases/latest) 下载：
 
 | 产物 | 说明 |
 |---|---|

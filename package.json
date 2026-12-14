@@ -1,7 +1,7 @@
 {
   "name": "tvbox-win",
   "productName": "TVBox Win",
-  "version": "1.6.6",
+  "version": "1.6.7",
   "description": "TVBox 影视聚合 Windows 桌面版（Electron 内嵌双引擎服务，独立 exe 单文件运行）",
   "main": "main/main.js",
   "author": "TVBox Win",
@@ -43,8 +43,8 @@
     "compression": "maximum",
     "publish": {
       "provider": "github",
-      "owner": "2efeng",
-      "repo": "TVBox_Win",
+      "owner": "ne7359",
+      "repo": "TVBox-Win",
       "releaseType": "release"
     },
     "win": {
