@@ -237,6 +237,6 @@ Hyper-V/WinNAT 占用可管理员执行 `net stop winnat && net start winnat`。
 
 ---
 
-## 📄 许可
+## 📄 许可  项目来自h-2efeng 感谢
 
 MIT
