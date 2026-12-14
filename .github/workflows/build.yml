@@ -3,23 +3,13 @@ name: Build TVBox Win
 on:
   workflow_dispatch:
   push:
+    tags:
+      - 'v*'
     branches: [main, master]
-    paths:
-      - 'main/**'
-      - 'renderer/**'
-      - 'backend/**'
-      - 'lib/**'
-      - 'drpy-corpus/**'
-      - 'data/**'
-      - 'build/**'
-      - 'scripts/**'
-      - 'package.json'
-      - 'package-lock.json'
-      - '.github/workflows/build.yml'
   pull_request:
 
 permissions:
-  contents: read
+  contents: write   # 打 v* 标签时发布 Release（自动更新源），普通构建不发布
 
 jobs:
   build-windows:
@@ -40,11 +30,24 @@ jobs:
       - name: Run tests
         run: npm test
 
+      # 普通推送/手动触发：只打包，产物在 Artifacts 下载
       - name: Build Windows installer and portable exe
-        run: npm run dist
+        if: github.ref_type != 'tag'
+        # --publish never：CI 环境下 electron-builder 会因 publish 配置自动尝试发布，
+        # 普通构建没有 GH_TOKEN 会报错，必须显式关闭发布
+        run: npx electron-builder --win nsis --x64 --publish never && node scripts/build-portable.js --publish never
         env:
           # 未配置代码签名证书时不签名，避免 electron-builder 因证书缺失失败
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+
+      # 推送 v* 标签（如 v1.6.7）：打包并发布到本仓库 Releases，
+      # 安装版的自动更新即从这里拉取（package.json 的 publish 已指向 ne7359/TVBox-Win）
+      - name: Build and publish release
+        if: github.ref_type == 'tag'
+        run: npm run release
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
