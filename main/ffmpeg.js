@@ -7,9 +7,15 @@ const {createGunzip} = require('zlib');
 const {pipeline} = require('stream/promises');
 const exec = require('util').promisify(require('child_process').execFile);
 
-// ffmpeg-static b6.0 官方发布与镜像解压后的 win32-x64 摘要。
-const DIGEST = 'e9fd5e711debab9d680955fc1e38a2c1160fd280b144476cc3f62bc43ef49db1';
-const URL_EXE = 'https://registry.npmmirror.com/-/binary/ffmpeg-static/b6.0/ffmpeg-win32-x64.gz';
+// ffmpeg-static b6.0 官方发布与镜像解压后的摘要（按平台/架构）。
+const FFMPEG_BUILDS = {
+  'win32-x64': { digest: 'e9fd5e711debab9d680955fc1e38a2c1160fd280b144476cc3f62bc43ef49db1', file: 'ffmpeg.exe' },
+  'darwin-arm64': { digest: 'a90e3db6a3fd35f6074b013f948b1aa45b31c6375489d39e572bea3f18336584', file: 'ffmpeg' }
+};
+const BUILD_KEY = process.platform + '-' + process.arch;
+const BUILD = FFMPEG_BUILDS[BUILD_KEY] || null;
+const DIGEST = BUILD && BUILD.digest;
+const URL_EXE = BUILD && `https://registry.npmmirror.com/-/binary/ffmpeg-static/b6.0/ffmpeg-${BUILD_KEY}.gz`;
 const options = { windowsHide:true, timeout:15000 };
 function download(url,hops=5) {
   return new Promise((resolve,reject)=>{
@@ -37,11 +43,13 @@ module.exports = function component(root, fetchBinary=download) {
   const status={state:'idle',bytes:0,error:''};
   async function locate() {
     try {
-      const { stdout }=await exec('where.exe',['ffmpeg.exe'],options);
+      const finder = process.platform === 'win32' ? ['where.exe', ['ffmpeg.exe']] : ['which', ['ffmpeg']];
+      const { stdout }=await exec(finder[0], finder[1], options);
       const file=stdout.trim().split(/\r?\n/)[0];
       if (file) { await exec(file,['-version'],options); return file; }
     } catch {}
-    const file=path.join(root(),'tools','ffmpeg.exe');
+    if (!BUILD) throw Error('当前平台暂无内置 ffmpeg 组件：' + BUILD_KEY);
+    const file=path.join(root(),'tools',BUILD.file);
     if (fs.existsSync(file) && await verified(file)) return file;
     const tmp=file+'.download';
     await fs.promises.mkdir(path.dirname(file),{recursive:true});
@@ -59,6 +67,7 @@ module.exports = function component(root, fetchBinary=download) {
       await pipeline(source,createGunzip(),monitor,fs.createWriteStream(tmp));
       if (!await verified(tmp)) throw Error('组件校验失败');
       await fs.promises.rename(tmp,file);
+      if (process.platform !== 'win32') await fs.promises.chmod(file, 0o755);
       await exec(file,['-version'],options);
       return file;
     } finally { await fs.promises.unlink(tmp).catch(()=>{}); }

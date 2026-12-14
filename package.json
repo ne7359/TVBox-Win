@@ -12,7 +12,8 @@
     "test:smoke": "node scripts/smoke.js",
     "test:media": "node tests/media.cjs",
     "dist": "electron-builder --win nsis --x64 && node scripts/build-portable.js",
-    "release": "electron-builder --win nsis --x64 --publish always && node scripts/build-portable.js --publish always"
+    "release": "electron-builder --win nsis --x64 --publish always && node scripts/build-portable.js --publish always",
+    "dist:mac": "electron-builder --mac dmg zip --arm64 --publish never"
   },
   "devDependencies": {
     "electron": "^45.2.1",
@@ -79,6 +80,26 @@
     },
     "portable": {
       "artifactName": "TVBoxWin-Portable.exe"
+    },
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "arm64"
+          ]
+        }
+      ],
+      "category": "public.app-category.entertainment",
+      "icon": "renderer/assets/icon-512.png",
+      "artifactName": "TVBoxWin-mac-${arch}.${ext}",
+      "identity": null
     }
   },
   "dependencies": {

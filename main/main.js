@@ -63,7 +63,7 @@ function migrateOldProfile(newDataRoot) {
 
 // 打包版：把 userData 重定向进 exe 目录（必须在 ready 前设置）。
 // exe 目录不可写时保持默认 %APPDATA%（保底可用优先）。
-if (app.isPackaged) {
+if (app.isPackaged && process.platform === 'win32') {
   const portableData = path.join(exeBaseDir(), 'data');
   if (dirWritable(portableData)) {
     migrateOldProfile(portableData);
@@ -74,7 +74,10 @@ if (app.isPackaged) {
 function dataRoot() {
   if (!app.isPackaged) return path.join(__dirname, '..');
   if (_dataRootCache) return _dataRootCache;
-  const preferred = path.join(exeBaseDir(), 'data');
+  // macOS：.app 包内不可写数据（签名/只读），统一用 userData
+  const preferred = process.platform === 'darwin'
+    ? path.join(app.getPath('userData'), 'appdata')
+    : path.join(exeBaseDir(), 'data');
   if (dirWritable(preferred)) {
     _dataRootCache = preferred;
   } else {
@@ -131,6 +134,7 @@ function logLine(msg) {
 // ---------- GPU 选择：排除虚拟显卡，强制 Chromium 使用真实硬件（否则无视频硬解，HEVC/4K 不可播） ----------
 const GPU_CACHE_TTL = 30 * 86400e3;   // 显卡很少变：结果缓存 30 天，冷启动免跑 PowerShell（慢机省 1-6s）
 function pickRealGpu() {
+  if (process.platform !== 'win32') return null;   // macOS 直接用系统 GPU，不做虚拟显卡探测
   if (process.env.TVBOX_GPU_VENDOR && process.env.TVBOX_GPU_DEVICE) {
     return { vendor: process.env.TVBOX_GPU_VENDOR, device: process.env.TVBOX_GPU_DEVICE };
   }
