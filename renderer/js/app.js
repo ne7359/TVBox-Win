@@ -177,7 +177,7 @@ function updateSourcePill() {
     : '未加载源配置';
   if (window.tvboxNative && !appVersion) {
     window.tvboxNative.getAppInfo().then(info => {
-      appVersion = `TVBox Win v${info.version}`;
+      appVersion = `QTM影视 v${info.version}`;
       $('#footVer').textContent = appVersion;
     }).catch(() => {});
   } else if (appVersion) {
@@ -741,7 +741,7 @@ function renderEmpty(host, msg) {
 
 function setViewTitle(prefix) {
   const siteName = state.site ? (state.site.name || state.site.key) : '';
-  document.title = `${prefix}${siteName} · TVBox Win`;
+  document.title = `${prefix}${siteName} · QTM影视`;
 }
 
 // ===================== 直达播放器 =====================

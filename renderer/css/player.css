@@ -447,10 +447,23 @@ body { background: var(--bg-1); }
 .tb-btn:active { transform: scale(0.97) translateY(0.5px); transition: transform var(--dur-1) var(--ease-press); }
 .tb-btn svg { width: 14px; height: 14px; }
 
-/* 网页全屏 */
+/* 网页全屏 / 全屏：顶部条改为浮层，鼠标移动或单击唤出，静止后与控制条一起隐藏 */
+.is-webfs .side,
+:fullscreen .side { display: none; }
+.is-webfs .p-layout,
+:fullscreen .p-layout { padding-top: 0; }
 .is-webfs .titlebar,
-.is-webfs .side { display: none; }
-.is-webfs .p-layout { padding-top: 0; }
+:fullscreen .titlebar {
+  position: fixed; top: 0; left: 0; right: 0; z-index: 60;
+  background: linear-gradient(rgba(0,0,0,.72), rgba(0,0,0,0));
+  color: #fff;
+  opacity: 0; transform: translateY(-100%); pointer-events: none;
+  transition: opacity .25s, transform .25s;
+}
+.is-webfs body.ui-visible .titlebar,
+:fullscreen body.ui-visible .titlebar {
+  opacity: 1; transform: translateY(0); pointer-events: auto;
+}
 
 /* 窄屏 */
 @media (max-width: 900px) {

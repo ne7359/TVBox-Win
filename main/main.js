@@ -10,7 +10,7 @@ const { gatewayURL: BASE_URL } = require('./gateway/runtime');
 const updater = require('./updater');
 const { playbackLog, logPreview, redact } = require('./diagnostics');
 
-const APP_NAME = 'TVBox Win';
+const APP_NAME = 'QTM影视';
 
 // 开发实例与打包实例隔离：app.getName() 在 dev 态同样返回 productName，
 // 若不隔离，打包版驻留托盘时会持有单实例锁导致开发实例静默退出
@@ -244,7 +244,7 @@ app.on('render-process-gone', (_e, wc, details) => {
       logLine(`[Crash] 重载窗口（第 ${n} 次）`);
       wc.reload();
     } else {
-      dialog.showErrorBox('TVBox Win', '界面进程反复崩溃，已停止自动恢复。\n请重启应用；若持续出现请查看日志目录中的 main.log。');
+      dialog.showErrorBox('QTM影视', '界面进程反复崩溃，已停止自动恢复。\n请重启应用；若持续出现请查看日志目录中的 main.log。');
     }
   } catch (err) {}
 });
@@ -384,7 +384,7 @@ function createMainWindow() {
         try {
           if (tray) tray.displayBalloon({
             iconType: 'info',
-            title: 'TVBox Win 仍在运行',
+            title: 'QTM影视 仍在运行',
             content: '应用已最小化到系统托盘（右下角图标）。点击托盘图标或再次启动程序即可回到窗口。'
           });
         } catch (err) {}
@@ -397,7 +397,7 @@ function createMainWindow() {
 }
 
 function createPlayerWindow(url) {
-  const win = createWindow('player', 'TVBox 播放器', url, {
+  const win = createWindow('player', 'QTM影视 播放器', url, {
     width: 1280, height: 780, minWidth: 900, minHeight: 560
   });
   win.on('closed', () => notifyPlayerCount());
@@ -487,7 +487,7 @@ function createTray() {
       { label: '检查更新', click: async () => {
         const s = await updater.check(false);
         if (s.status === 'none' && typeof tray.displayBalloon === 'function') {
-          tray.displayBalloon({ title: 'TVBox Win', content: `已是最新版本（v${app.getVersion()}）`, iconType: 'info' });
+          tray.displayBalloon({ title: 'QTM影视', content: `已是最新版本（v${app.getVersion()}）`, iconType: 'info' });
         }
         // 发现新版本/下载完成时由 updater 自行气泡提示，无需在此重复
       } },
@@ -630,7 +630,7 @@ app.whenReady().then(async () => {
     await startServer({ dataRoot: dataRoot() });   // 端口绑定完成后再开窗口
   } catch (e) {
     // 端口链全部被占用等致命启动错误：必须给出可见提示，否则双击无窗永久挂死
-    dialog.showErrorBox('TVBox Win 启动失败', `${e.message}`);
+    dialog.showErrorBox('QTM影视 启动失败', `${e.message}`);
     app.quit();
     return;
   }

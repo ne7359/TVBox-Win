@@ -101,6 +101,7 @@ button { font-family: inherit; }
   display: flex; align-items: center; gap: 8px;
   font-weight: 600; font-size: 13px; letter-spacing: 0.2px;
 }
+.titlebar .brand .logo-img { width: 20px; height: 20px; border-radius: 5px; }
 .titlebar .brand .logo {
   width: 20px; height: 20px; border-radius: 6px;
   background: var(--accent);

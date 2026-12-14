@@ -38,13 +38,13 @@ function notifyReady(version) {
     const tray = trayGetter && trayGetter();
     if (tray) {
       if (typeof tray.displayBalloon === 'function') {
-        tray.displayBalloon({ title: 'TVBox Win 新版本已就绪', content: body, iconType: 'info' });
+        tray.displayBalloon({ title: 'QTM影视 新版本已就绪', content: body, iconType: 'info' });
         return;
       }
     }
   } catch (e) {}
   try {
-    if (Notification.isSupported()) new Notification({ title: 'TVBox Win 新版本已就绪', body }).show();
+    if (Notification.isSupported()) new Notification({ title: 'QTM影视 新版本已就绪', body }).show();
   } catch (e) {}
 }
 

@@ -1,10 +1,10 @@
 {
   "name": "tvbox-win",
-  "productName": "TVBox Win",
-  "version": "1.6.8",
+  "productName": "QTM影视",
+  "version": "1.6.9",
   "description": "TVBox 影视聚合 Windows 桌面版（Electron 内嵌双引擎服务，独立 exe 单文件运行）",
   "main": "main/main.js",
-  "author": "TVBox Win",
+  "author": "QTM影视",
   "license": "MIT",
   "scripts": {
     "start": "electron .",
@@ -21,7 +21,7 @@
   },
   "build": {
     "appId": "com.tvbox.win",
-    "productName": "TVBox Win",
+    "productName": "QTM影视",
     "directories": {
       "output": "dist"
     },
@@ -70,16 +70,16 @@
       "perMachine": false,
       "allowElevation": true,
       "allowToChangeInstallationDirectory": true,
-      "artifactName": "TVBoxWin-Setup.exe",
+      "artifactName": "QTM-Setup.exe",
       "deleteAppDataOnUninstall": false,
       "differentialPackage": false,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "TVBox Win",
+      "shortcutName": "QTM影视",
       "include": "build/installer.nsh"
     },
     "portable": {
-      "artifactName": "TVBoxWin-Portable.exe"
+      "artifactName": "QTM-Portable.exe"
     },
     "mac": {
       "target": [
@@ -98,7 +98,7 @@
       ],
       "category": "public.app-category.entertainment",
       "icon": "renderer/assets/icon-512.png",
-      "artifactName": "TVBoxWin-mac-${arch}.${ext}",
+      "artifactName": "QTM-mac-${arch}.${ext}",
       "identity": null
     }
   },

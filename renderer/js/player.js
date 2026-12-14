@@ -118,7 +118,7 @@ $('#btnFatalRetry').addEventListener('click', () => {
 });
 $('#btnFatalCopy').addEventListener('click', async () => {
   const ep = currentEp(), line = currentLine();
-  const info = `TVBox Win 播放失败诊断
+  const info = `QTM影视 播放失败诊断
 错误：${$('#fatalText').textContent}
 站点：${S.siteName || S.siteKey || ''}  线路：${(line && line.name) || ''}  集：${(ep && ep.name) || ''}
 时间：${new Date().toLocaleString()}
@@ -577,7 +577,7 @@ function fail(kind, msg, stage) {
     if (S.gen !== failingGen) return;
     fatal(alive
       ? `播放失败：${msg}。已尝试全部可匹配的线路。可在右侧面板手动更换线路或站点。`
-      : '本地服务未响应，请确认 TVBox Win 应用正在运行。');
+      : '本地服务未响应，请确认 QTM影视 应用正在运行。');
   })();
 }
 function switchLine(li) {
@@ -1289,30 +1289,37 @@ $('#btnFs').addEventListener('click', toggleFullscreen);
 $('#btnWebFs').addEventListener('click', toggleWebFs);
 function toggleFullscreen() {
   if (document.fullscreenElement) document.exitFullscreen();
-  else stage.requestFullscreen().catch(() => {});
+  else document.documentElement.requestFullscreen().catch(() => {});   // 全屏整个页面，顶部条才能浮层显示
 }
 function toggleWebFs() {
   document.documentElement.classList.toggle('is-webfs');
+  pokeUI();
   showOsd(document.documentElement.classList.contains('is-webfs') ? '网页全屏' : '退出网页全屏');
 }
 document.addEventListener('fullscreenchange', () => {
   $('#btnFs').classList.toggle('active', !!document.fullscreenElement);
+  pokeUI();   // 进/出全屏先显示控制条与顶部条，静止后自动隐藏
 });
 
-// 单击 / 双击
-video.addEventListener('click', () => togglePlay());
+// 单击 / 双击：控制条已隐藏时单击先唤出控制条与顶部条，不暂停；已显示时单击暂停/播放
+video.addEventListener('click', () => {
+  if ($('#ctrls').classList.contains('away')) { pokeUI(); return; }
+  togglePlay();
+});
 video.addEventListener('dblclick', toggleFullscreen);
 
 // 控制条自动隐藏
 let hideTimer = 0;
 function pokeUI() {
   $('#ctrls').classList.remove('away');
+  document.body.classList.add('ui-visible');   // 网页全屏/全屏时顶部条随之显示
   stage.classList.remove('hide-cursor');
   clearTimeout(hideTimer);
   if (!playerUiHideMs) return;   // 0 = 永不自动隐藏
   hideTimer = setTimeout(() => {
     if (!video.paused && !dragging && $$('.ctx-menu:not(.hidden)').length === 0) {
       $('#ctrls').classList.add('away');
+      document.body.classList.remove('ui-visible');
       stage.classList.add('hide-cursor');
     }
   }, playerUiHideMs);
