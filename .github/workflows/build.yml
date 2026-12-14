@@ -2,14 +2,14 @@ name: Build TVBox Win
 
 on:
   workflow_dispatch:
-  push:
-    tags:
-      - 'v*'
-    branches: [main, master]
-  pull_request:
+#  push:
+#    tags:
+#      - 'v*'
+#    branches: [main, master]
+#  pull_request:
 
-permissions:
-  contents: write   # 打 v* 标签时发布 Release（自动更新源），普通构建不发布
+#permissions:
+#  contents: write   # 打 v* 标签时发布 Release（自动更新源），普通构建不发布
 
 jobs:
   build-windows:
