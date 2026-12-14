@@ -80,8 +80,59 @@ async function downloadRows(action = 'list', id) {
     host.append(row);
   }
 }
+
+const PLAYER_UI_ITEMS = [
+  ['ctrlBar', '整个播放条（底部控制条）'], ['progress', '进度条'], ['play', '播放 / 暂停按钮'],
+  ['prevNext', '上一集 / 下一集按钮'], ['volume', '音量'], ['time', '播放时间'],
+  ['danmu', '弹幕开关与弹幕设置'], ['audio', '音轨'], ['subtitle', '字幕'],
+  ['speed', '倍速'], ['pip', '画中画'], ['shot', '截图'], ['rotate', '旋转'],
+  ['webFs', '网页全屏'], ['fullscreen', '全屏'],
+  ['titlebar', '顶部标题栏（整条）'], ['pin', '置顶按钮'], ['info', '播放信息按钮'], ['panel', '剧集（选集）按钮']
+];
+function playerUiOptions() {
+  const host = $('#playerUiOptions');
+  if (!host) return;
+  const settings = store.getSettings();
+  const durations = [
+    ['playerUiHideSeconds', '控制条自动隐藏时长', [[0, '永不隐藏'], [2, '2 秒'], [2.8, '2.8 秒（默认）'], [5, '5 秒'], [8, '8 秒'], [10, '10 秒'], [15, '15 秒']]],
+    ['playerOsdSeconds', '顶部提示（OSD）显示时长', [[1, '1 秒'], [1.4, '1.4 秒（默认）'], [2, '2 秒'], [3, '3 秒'], [5, '5 秒']]]
+  ];
+  for (const [key, title, choices] of durations) {
+    const input = el('select', { class: 'input' }, ...choices.map(([v, label]) => el('option', { value: String(v) }, label)));
+    input.value = String(settings[key] ?? choices[0][0]);
+    input.onchange = () => {
+      const value = choices[input.selectedIndex][0];
+      if (store.saveSettings({ [key]: value })) store.broadcast('player-ui-changed', {});
+    };
+    host.append(el('label', { class: 'setting-row' }, title, el('span', { class: 'grow' }), input));
+  }
+  const show = { ...(settings.playerUiShow || {}) };
+  for (const [key, title] of PLAYER_UI_ITEMS) {
+    const sw = el('div', { class: 'switch' + (show[key] === false ? '' : ' on') });
+    sw.onclick = () => {
+      const on = !sw.classList.contains('on');
+      show[key] = on;
+      if (store.saveSettings({ playerUiShow: { ...show } })) {
+        sw.classList.toggle('on', on);
+        store.broadcast('player-ui-changed', {});
+      }
+    };
+    host.append(el('div', { class: 'setting-row' }, el('span', {}, '显示' + title), el('div', { class: 'grow' }), sw));
+  }
+  const reset = el('button', { class: 'btn sm' }, '恢复播放窗口默认');
+  reset.onclick = () => {
+    if (store.saveSettings({ playerUiShow: {}, playerUiHideSeconds: 2.8, playerOsdSeconds: 1.4 })) {
+      host.replaceChildren();
+      playerUiOptions();
+      store.broadcast('player-ui-changed', {});
+      toast('播放窗口已恢复默认', 'ok');
+    }
+  };
+  host.append(el('div', { class: 'row', style: { marginTop: '10px' } }, reset));
+}
+
 export function initPreferences(api) {
-  options(); backup(api);
+  options(); playerUiOptions(); backup(api);
   $('#componentRetry').onclick = () => audioStatus(true);
   $('#clearDownloads').onclick = () => downloadRows('clear');
   $('#clearCache').onclick = async() => {

@@ -271,6 +271,19 @@ async function loadActiveSource(opts = {}) {
       sites = (cfgRoot.sites || []).map(s => ({ ...s, _ok: true }));
       lives = (cfgRoot.lives || []);
       stats = { total: sites.length, playable: sites.length, unsupported: 0 };
+    } else if (url.startsWith('local://')) {
+      // 本地文件导入（中文名.json）：把本机保存的配置注入引擎
+      const localConfig = store.getLocalConfig(url);
+      if (!localConfig) throw new Error('本地源内容已不存在，请在设置中心重新导入该文件');
+      const resp = await fetch('/api/ext/config_local', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: url.slice(8), config: localConfig })
+      });
+      const data = await resp.json();
+      if (data.error) throw new Error(data.error);
+      sites = (data.config && data.config.sites) || [];
+      lives = (data.config && data.config.lives) || [];
+      stats = data.stats; warnings = data.warnings || [];
     } else {
       let data = await safeFetchJson('/api/ext/config?url=' + encodeURIComponent(url) + (force ? '&refresh=1' : ''), null, 60000);
       if (data.error) throw new Error(data.error);   // 引擎明确报错（配置无效/源站网页等）→ 直接呈现原因

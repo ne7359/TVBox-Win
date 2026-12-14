@@ -148,6 +148,12 @@ function handleRequest(req, res) {
   if (pathname === '/api/ext/config_raw') {
     return extEngine.handleConfigRawEndpoint(req, res, searchParams.get('url'));
   }
+  if (pathname === '/api/ext/warehouse') {
+    return extEngine.handleWarehouseEndpoint(req, res, searchParams.get('url'));
+  }
+  if (pathname === '/api/ext/config_local') {
+    return extEngine.handleLocalConfigEndpoint(req, res);
+  }
   if (pathname === '/api/ext/corpus_info') {
     return extEngine.handleCorpusInfoEndpoint(req, res);
   }

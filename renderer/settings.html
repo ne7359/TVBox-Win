@@ -93,15 +93,24 @@
         <div id="srcListHost"></div>
         <div class="row" style="margin-top:12px">
           <input class="input" id="appSrcName" placeholder="名称" style="width:160px">
-          <input class="input grow" id="appSrcUrl" placeholder="源地址（JSON 订阅 / .js.md5 / drpy-corpus://）">
+          <input class="input grow" id="appSrcUrl" placeholder="源地址（JSON 订阅 / 多仓地址 / 中文名.json / .js.md5）">
           <button class="btn primary" id="btnAppSrcAdd">添加</button>
+          <button class="btn" id="btnWarehouseImport" title="把多仓（{urls:[...]}）里的每个子仓展开添加为独立源">多仓导入</button>
+          <label class="btn" for="localSrcFile" title="导入本地 TVBox 配置文件，支持中文文件名">导入本地文件</label>
+          <input type="file" id="localSrcFile" accept=".json,application/json" hidden>
         </div>
+        <div class="muted tip">多仓导入：填多仓地址后点「多仓导入」，每个子仓会成为一个独立源，可单独启用/更新。中文名.json：可直接填 http://服务器/pi/饭太硬.json 这类地址（名称自动取文件名），也可「导入本地文件」选择本机的中文名 .json（多仓文件会自动展开，单仓文件内容保存在本机）。</div>
       </div>
       <div class="card">
         <div class="card-head"><h3>播放偏好</h3></div><div id="playOptions"></div>
         <div class="muted tip">首选音轨与字幕在下次播放时生效，手动为影片选过的轨道优先。</div>
         <div class="setting-row">本地音频组件<span class="grow"></span><span class="muted" id="componentState"></span><button class="btn sm" id="componentRetry">检查 / 重试</button></div>
         <div class="setting-row">源与接口缓存<span class="grow"></span><span class="muted" id="cacheSize"></span><button class="btn sm" id="btnCacheSize">刷新</button><button class="btn sm" id="clearCache">清除缓存</button></div>
+      </div>
+      <div class="card">
+        <div class="card-head"><h3>播放窗口</h3></div>
+        <div class="muted tip">自定义播放窗口的播放条与各功能按钮显示/隐藏，以及控制条自动隐藏和提示的显示时长。修改后已打开的播放窗口立即生效（快捷键不受影响）。</div>
+        <div id="playerUiOptions"></div>
       </div>
       <div class="card">
         <div class="card-head"><h3>窗口与启动</h3></div>

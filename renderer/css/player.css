@@ -475,3 +475,6 @@ body.ap-bg-light .center-box .cb-text { color: rgba(255, 255, 255, 0.85); }
 .info-rows strong {font-weight:500;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-variant-numeric:tabular-nums;color:var(--text-1);max-width:63%}
 
 #video::cue {font-size: var(--cue-size,revert)}
+
+/* 设置中心「播放窗口」里关闭的功能按钮 */
+.ui-off{display:none!important}

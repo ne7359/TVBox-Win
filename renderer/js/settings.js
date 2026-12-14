@@ -68,6 +68,68 @@ $('#btnAppSrcAdd').addEventListener('click', () => {
   toast('已添加', 'ok');
 });
 
+// 多仓导入：把 {urls:[{name,url}]} 仓库展开，每个子仓添加为独立源
+$('#btnWarehouseImport').addEventListener('click', async () => {
+  const url = store.normalizeSourceUrl($('#appSrcUrl').value.trim());
+  if (!url) { toast('请先填写多仓地址', 'err'); return; }
+  const btn = $('#btnWarehouseImport');
+  btn.disabled = true;
+  try {
+    const resp = await fetch('/api/ext/warehouse?url=' + encodeURIComponent(url));
+    const data = await resp.json();
+    if (data.error) throw new Error(data.error);
+    if (!data.urls || !data.urls.length) {
+      toast('该地址不是多仓（没有 urls 列表），可直接点「添加」作为单仓使用', 'err', 4200);
+      return;
+    }
+    const result = store.addSources(data.urls);
+    if (!result) return;
+    store.broadcast('config-changed', {});
+    $('#appSrcUrl').value = '';
+    renderAppSrcList();
+    toast(`多仓导入完成：新增 ${result.added} 个源${result.skipped ? `，跳过 ${result.skipped} 个已存在的` : ''}`, 'ok', 4200);
+  } catch (e) {
+    toast('多仓导入失败：' + e.message, 'err', 4200);
+  } finally { btn.disabled = false; }
+});
+
+// 本地文件导入（支持中文名.json）：多仓文件展开添加，单仓文件内容存本机
+$('#localSrcFile').addEventListener('change', async (e) => {
+  const input = e.target, file = input.files[0];
+  input.value = '';
+  if (!file) return;
+  try {
+    const text = (await file.text()).replace(/^\uFEFF/, '');
+    let config;
+    try { config = JSON.parse(text); }
+    catch { throw new Error('文件不是有效的 JSON（本地导入暂不支持加密/图片伪装配置）'); }
+    if (config && Array.isArray(config.urls) && config.urls.length) {
+      const entries = config.urls
+        .map(u => typeof u === 'string' ? { url: u } : u)
+        .filter(u => u && /^https?:\/\//i.test(u.url || ''));
+      if (!entries.length) throw new Error('多仓文件里的子仓地址都不是 http/https 地址');
+      const result = store.addSources(entries);
+      if (!result) return;
+      store.broadcast('config-changed', {});
+      renderAppSrcList();
+      toast(`多仓文件导入完成：新增 ${result.added} 个源${result.skipped ? `，跳过 ${result.skipped} 个已存在的` : ''}`, 'ok', 4200);
+      return;
+    }
+    if (!config || (!Array.isArray(config.sites) && !Array.isArray(config.lives))) {
+      throw new Error('文件不是 TVBox 配置（缺少 sites/lives）');
+    }
+    const existed = store.getSources().some(s => s.url === 'local://' + file.name);
+    const url = store.saveLocalConfig(file.name, config);
+    if (!url) return;
+    const added = existed ? null : store.addSource(file.name.replace(/\.json$/i, ''), url);
+    store.broadcast('config-changed', {});
+    renderAppSrcList();
+    toast(added ? `已导入本地源「${file.name}」` : `已更新本地源「${file.name}」内容`, 'ok', 4200);
+  } catch (err) {
+    toast('导入失败：' + err.message, 'err', 4200);
+  }
+});
+
 const switches = {
   swAutoNext: 'autoNext',
   swDanmuOn: 'danmuDefaultOn',

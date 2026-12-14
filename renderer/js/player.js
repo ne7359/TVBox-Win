@@ -151,13 +151,41 @@ function rememberPlay(key, data) {
   while (S.playCache.size > 8) S.playCache.delete(S.playCache.keys().next().value);
 }
 
+
+// ===================== 播放窗口设置（设置中心 → 播放窗口） =====================
+// 各功能按钮显隐 + 控制条自动隐藏时长 + OSD 显示时长，设置变更经广播实时生效
+const PLAYER_UI_TARGETS = {
+  ctrlBar: ['#ctrls'], progress: ['#progressWrap'], play: ['#btnPlay'],
+  prevNext: ['#btnPrev', '#btnNext'], volume: ['.vol-wrap'], time: ['#timeLabel'],
+  danmu: ['#btnDanmu', '#btnDanmuMenu'], audio: ['#btnAudio'], subtitle: ['#btnSub'],
+  speed: ['#btnSpeed'], pip: ['#btnPip'], shot: ['#btnShot'], rotate: ['#btnRotate'],
+  webFs: ['#btnWebFs'], fullscreen: ['#btnFs'],
+  titlebar: ['#ptb'], pin: ['#btnPin'], info: ['#btnInfo'], panel: ['#btnPanel']
+};
+let playerUiHideMs = 2800;
+let playerOsdMs = 1400;
+function applyPlayerUi() {
+  const settings = store.getSettings();
+  const show = settings.playerUiShow || {};
+  for (const [key, selectors] of Object.entries(PLAYER_UI_TARGETS)) {
+    const off = show[key] === false;
+    for (const sel of selectors) $$(sel).forEach(node => node.classList.toggle('ui-off', off));
+  }
+  const hideSec = Number(settings.playerUiHideSeconds);
+  playerUiHideMs = Number.isFinite(hideSec) && hideSec >= 0 ? hideSec * 1000 : 2800;
+  const osdSec = Number(settings.playerOsdSeconds);
+  playerOsdMs = Number.isFinite(osdSec) && osdSec > 0 ? osdSec * 1000 : 1400;
+  pokeUI();
+}
+store.onBroadcast((msg) => { if (msg && msg.type === 'player-ui-changed') applyPlayerUi(); });
+
 let osdTimer = 0;
 function showOsd(text) {
   const osd = $('#osd');
   osd.textContent = text;
   osd.classList.remove('hidden');
   clearTimeout(osdTimer);
-  osdTimer = setTimeout(() => osd.classList.add('hidden'), 1400);
+  osdTimer = setTimeout(() => osd.classList.add('hidden'), playerOsdMs);
 }
 
 // 舞台正中提示（续播等强场景）：toast 锚在窗口底部（压在控制条上，
@@ -1281,16 +1309,17 @@ function pokeUI() {
   $('#ctrls').classList.remove('away');
   stage.classList.remove('hide-cursor');
   clearTimeout(hideTimer);
+  if (!playerUiHideMs) return;   // 0 = 永不自动隐藏
   hideTimer = setTimeout(() => {
     if (!video.paused && !dragging && $$('.ctx-menu:not(.hidden)').length === 0) {
       $('#ctrls').classList.add('away');
       stage.classList.add('hide-cursor');
     }
-  }, 2800);
+  }, playerUiHideMs);
 }
 stage.addEventListener('mousemove', pokeUI);
 stage.addEventListener('mousedown', pokeUI);
-pokeUI();
+applyPlayerUi();
 
 // ===================== 快捷键 =====================
 window.addEventListener('keydown', (e) => {

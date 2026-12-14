@@ -12,7 +12,8 @@ const K = {
   RATE: 'tvbox_player_rate',
   DANMU: 'tvboxw_danmu',
   APPEARANCE: 'tvboxw_appearance',
-  SRC_CACHE: 'tvboxw_src_cache'          // url → {sites,lives,stats,warnings,updatedAt}
+  SRC_CACHE: 'tvboxw_src_cache',         // url → {sites,lives,stats,warnings,updatedAt}
+  LOCAL_CONFIGS: 'tvboxw_local_configs'  // local://<中文名>.json → 配置对象（本地文件导入）
 };
 
 const native = window.tvboxNative?.profile;
@@ -119,12 +120,28 @@ export function sourceTypeBadge(url) {
   return { label: 'TVBox', cls: 'acc' };
 }
 
+export function normalizeSourceUrl(url) {
+  // 中文名 .json / 中文域名：统一转成 percent 编码 + punycode，
+  // 如 http://服务器/pi/饭太硬.json -> http://服务器/pi/%E9%A5%AD%E5%A4%AA%E7%A1%AC.json
+  const u = String(url || '').trim();
+  if (!/^https?:\/\//i.test(u)) return u;
+  try { return new URL(u).href; } catch { return u; }
+}
 function defaultSourceName(url) {
   if (url === 'drpy-corpus://') return '内置 JS 源库';
   if (url === 'builtin://node') return '内置 Node 站点';
-  try { return new URL(url).hostname; } catch { return url.slice(0, 24); }
+  if (url.startsWith('local://')) {
+    try { return decodeURIComponent(url.slice(8)).replace(/\.json$/i, ''); } catch { return url.slice(8); }
+  }
+  try {
+    const parsed = new URL(url);
+    const file = decodeURIComponent(parsed.pathname.split('/').filter(Boolean).pop() || '');
+    if (/\.json$/i.test(file)) return file.replace(/\.json$/i, '');
+    return parsed.hostname;
+  } catch { return url.slice(0, 24); }
 }
 export function addSource(name, url) {
+  url = normalizeSourceUrl(url);
   if (!url) { toast('请填写源地址', 'err'); return null; }
   let updated;
   const ok = change(K.SOURCES, [], list => {
@@ -136,6 +153,35 @@ export function addSource(name, url) {
   if (!updated) toast('该源已存在', 'err');
   return updated;
 }
+// 多仓导入：批量添加 [{name,url}]，已存在的跳过。返回 {added, skipped} 或 null（保存失败）
+export function addSources(entries) {
+  let result = null;
+  const ok = change(K.SOURCES, [], list => {
+    const seen = new Set(list.map(s => s.url));
+    const fresh = [];
+    let skipped = 0;
+    for (const e of entries || []) {
+      const url = normalizeSourceUrl(e && e.url);
+      if (!url || seen.has(url)) { skipped++; continue; }
+      seen.add(url);
+      fresh.push({ name: (e && e.name) || defaultSourceName(url), url });
+    }
+    result = { added: fresh.length, skipped };
+    if (!fresh.length) return;
+    return [...list, ...fresh];
+  });
+  return ok ? result : null;
+}
+// 本地文件导入（中文名.json）：配置内容存本机，源地址记为 local://<文件名>
+export function saveLocalConfig(fileName, config) {
+  const name = String(fileName || '本地源.json').trim() || '本地源.json';
+  const url = 'local://' + name;
+  const ok = change(K.LOCAL_CONFIGS, {}, map => ({ ...map, [url]: config }));
+  return ok ? url : null;
+}
+export function getLocalConfig(url) {
+  return readJSON(K.LOCAL_CONFIGS, {})[url] || null;
+}
 export function removeSource(url) {
   // 窗口中的下标可能已过期，删除时按地址定位。
   let index;
@@ -146,6 +192,7 @@ export function removeSource(url) {
   const list = getSources();
   if (index >= 0) {
     deleteSourceCache(url);
+    if (url.startsWith('local://')) change(K.LOCAL_CONFIGS, {}, map => { const m = { ...map }; delete m[url]; return m; });
     const active = getActiveSourceIdx();
     const next = Math.min(active - (index < active ? 1 : 0), list.length - 1);
     if (active !== next) setActiveSourceIdx(next);
@@ -283,7 +330,10 @@ const DEFAULT_SETTINGS = {
   cacheMode: 'balanced', autoNextMode: 'line', skipIntro: 0, skipOutro: 0, seekStep: 5,
   pausePrebuffer: true,       // 暂停时后台预缓冲（HLS 调大缓冲上限 / 直连网关预取）
   pausePrebufferMinutes: 3,   // 预缓冲时长（分钟）：暂停期间向前囤的量
-  sourceAutoUpdateHours: 12   // 源配置自动更新间隔（0=关闭）
+  sourceAutoUpdateHours: 12,  // 源配置自动更新间隔（0=关闭）
+  playerUiHideSeconds: 2.8,   // 播放窗口控制条自动隐藏时长（秒，0=永不隐藏）
+  playerOsdSeconds: 1.4,      // 播放窗口顶部提示（OSD）显示时长（秒）
+  playerUiShow: {}            // 播放窗口各功能按钮显隐 {key:false=隐藏}，缺省显示
 };
 export function getSettings() {
   return { ...DEFAULT_SETTINGS, ...readJSON(K.SETTINGS, {}) };

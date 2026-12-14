@@ -5,7 +5,7 @@ const keys = new Set([
   'tvbox_user_sources', 'tvbox_active_source_idx', 'tvbox_active_site_key',
   'tvbox_play_history', 'tvbox_search_history', 'tvboxw_favorites', 'tvboxw_settings',
   'tvbox_player_rate', 'tvboxw_danmu', 'tvboxw_appearance', 'tvboxw_appflags',
-  'tvboxw_health', 'tvboxw_tracks'
+  'tvboxw_health', 'tvboxw_tracks', 'tvboxw_local_configs'
 ]);
 const lists = new Set(['tvbox_user_sources', 'tvbox_play_history', 'tvbox_search_history', 'tvboxw_favorites']);
 function validate(key, value) {
