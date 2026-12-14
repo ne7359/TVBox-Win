@@ -58,6 +58,16 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+      - name: 上传到发布
+        uses: softprops/action-gh-release@v2
+        with:
+          name: TVBox-Win-windows-x64
+          tag_name: 1.6.8
+          path: |
+            dist/*.exe
+        env:
+          GITHUB_TOKEN: ${{ github.token }} # 给最高的权限
+
   build-macos-arm64:
     # macOS Apple Silicon（M 系列）构建；macos-14 运行器本身是 arm64
     runs-on: macos-latest  # Apple Silicon (arm64); macos-14 label retired
