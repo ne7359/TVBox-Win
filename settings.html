@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>QTM影视 · 设置中心</title>
+<link rel="icon" href="/assets/favicon.ico">
+<link rel="stylesheet" href="/css/theme.css">
+<link rel="stylesheet" href="/css/settings.css">
+<link rel="stylesheet" href="/css/skins.css">
+</head>
+<body data-skin="cinema">
+
+<header class="titlebar" id="stb">
+  <div class="brand"><span class="logo">TV</span>设置中心</div>
+  <div class="tb-spacer"></div>
+  <div class="tb-status" id="svcDot"><span class="dot"></span></div>
+</header>
+
+<div class="s-layout">
+  <!-- Tab 侧栏 -->
+  <nav class="s-nav">
+    <button class="s-tab active" data-tab="pan"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M7 18a4.5 4.5 0 0 1-.4-9A6 6 0 0 1 18.3 10 3.8 3.8 0 0 1 17.5 18z"/></svg>网盘账号</button>
+    <button class="s-tab" data-tab="sites"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m12 3 9 5-9 5-9-5z"/><path d="m4.5 12.5 7.5 4.2 7.5-4.2"/></svg>站源与播放</button>
+    <button class="s-tab" data-tab="app"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M9 21h6M12 17v4"/></svg>应用设置</button>
+    <button class="s-tab" data-tab="downloads"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg>下载管理</button>
+    <button class="s-tab" data-tab="data"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 3h11l4 4v14H5z"/><path d="M8 3v5h7V3M8 21v-7h8v7"/></svg>数据备份</button>
+    <button class="s-tab" data-tab="about"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.6v.2"/></svg>关于</button>
+  </nav>
+
+  <main class="s-main" id="sMain">
+    <!-- ============ 网盘账号 ============ -->
+    <section class="s-page active" id="tab-pan">
+      <div class="prov-grid" id="provGrid"></div>
+    </section>
+
+    <!-- ============ 站源与播放 ============ -->
+    <section class="s-page" id="tab-sites">
+      <div class="card">
+        <div class="card-head">
+          <h3>站源列表</h3>
+          <span class="muted" id="sitesCount"></span>
+          <div class="grow"></div>
+          <button class="btn sm" id="btnSitesReset">重置</button>
+          <button class="btn sm primary" id="btnSitesSave">保存排序/启停</button>
+        </div>
+        <div class="muted tip">拖拽行可排序；勾选框控制启用。顺序即站点输出顺序（type: 视频站 &lt;10 / 网盘 40-49）。</div>
+        <div class="site-list" id="siteList"></div>
+      </div>
+      <div class="card">
+        <div class="card-head"><h3>网盘解析优先级</h3></div>
+        <div class="row wrap" id="panPriorityHost"></div>
+        <div class="muted tip">点击卡片上/下箭头调整顺序，"direct" 恒在末尾（直链兜底）。</div>
+      </div>
+      <div class="card">
+        <div class="card-head"><h3>播放与代理</h3></div>
+        <div class="setting-row"><span>极速转码线路（显示 UC 无限转码等）</span><div class="grow"></div><div class="switch" id="swTranscode"></div></div>
+        <div class="setting-row"><span>自动推送弹幕（后端匹配）</span><div class="grow"></div><div class="switch" id="swAutoDanmaku"></div></div>
+        <div class="setting-row">
+          <span>代理模式</span><div class="grow"></div>
+          <select class="input" id="selProxyMode" style="width:200px">
+            <option value="legacy">兼容模式（legacy）</option>
+            <option value="smart">优化模式（smart，带缓存）</option>
+          </select>
+        </div>
+        <div class="setting-row">
+          <span>直播转点播地址（LiveToVod）</span><div class="grow"></div>
+          <input class="input" id="inpLivetovod" style="width:320px" placeholder="http://…">
+          <button class="btn sm" id="btnLivetovodSave">保存</button>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-head"><h3>Emby 服务器</h3><div class="grow"></div><button class="btn sm" id="btnEmbyAdd">＋ 添加服务器</button></div>
+        <div id="embyList"></div>
+      </div>
+    </section>
+
+    <!-- ============ 应用设置 ============ -->
+    <section class="s-page" id="tab-app">
+      <div class="card">
+        <div class="card-head">
+          <h3>TVBox 源配置管理</h3>
+          <span class="muted" style="font-size:12px">自动更新</span>
+          <select class="input" id="selSrcUpdate" style="width:130px">
+            <option value="0">关闭</option>
+            <option value="1">每 1 小时</option>
+            <option value="6">每 6 小时</option>
+            <option value="12">每 12 小时</option>
+            <option value="24">每 24 小时</option>
+          </select>
+        </div>
+        <div class="muted tip">源站点列表会缓存到本机（启动秒开、离线可用），并按上面的间隔自动更新。数据文件（含网盘 Cookie）保存在应用数据目录的 wexfnwconfig.json，可随时在「数据备份」页导出迁移。</div>
+        <div id="srcListHost"></div>
+        <div class="row" style="margin-top:12px">
+          <input class="input" id="appSrcName" placeholder="名称" style="width:160px">
+          <input class="input grow" id="appSrcUrl" placeholder="源地址（JSON 订阅 / 多仓地址 / 中文名.json / .js.md5）">
+          <button class="btn primary" id="btnAppSrcAdd">添加</button>
+          <button class="btn" id="btnWarehouseImport" title="把多仓（{urls:[...]}）里的每个子仓展开添加为独立源">多仓导入</button>
+          <label class="btn" for="localSrcFile" title="导入本地 TVBox 配置文件，支持中文文件名">导入本地文件</label>
+          <input type="file" id="localSrcFile" accept=".json,application/json" hidden>
+        </div>
+        <div class="muted tip">多仓导入：填多仓地址后点「多仓导入」，每个子仓会成为一个独立源，可单独启用/更新。中文名.json：可直接填 http://服务器/pi/饭太硬.json 这类地址（名称自动取文件名），也可「导入本地文件」选择本机的中文名 .json（多仓文件会自动展开，单仓文件内容保存在本机）。</div>
+      </div>
+      <div class="card">
+        <div class="card-head"><h3>播放偏好</h3></div><div id="playOptions"></div>
+        <div class="muted tip">首选音轨与字幕在下次播放时生效，手动为影片选过的轨道优先。</div>
+        <div class="setting-row">本地音频组件<span class="grow"></span><span class="muted" id="componentState"></span><button class="btn sm" id="componentRetry">检查 / 重试</button></div>
+        <div class="setting-row">源与接口缓存<span class="grow"></span><span class="muted" id="cacheSize"></span><button class="btn sm" id="btnCacheSize">刷新</button><button class="btn sm" id="clearCache">清除缓存</button></div>
+      </div>
+      <div class="card">
+        <div class="card-head"><h3>播放窗口</h3></div>
+        <div class="muted tip">自定义播放窗口的播放条与各功能按钮显示/隐藏，以及控制条自动隐藏和提示的显示时长。修改后已打开的播放窗口立即生效（快捷键不受影响）。</div>
+        <div id="playerUiOptions"></div>
+      </div>
+      <div class="card">
+        <div class="card-head"><h3>窗口与启动</h3></div>
+        <div class="setting-row"><span>开机自动启动</span><div class="grow"></div><div class="switch" id="swAutostart"></div></div>
+        <div class="setting-row"><span>关闭窗口时最小化到托盘<em class="muted" style="font-style:normal;font-size:12px">（默认开启，右键托盘图标可退出）</em></span><div class="grow"></div><div class="switch" id="swCloseTray"></div></div>
+        <div class="setting-row"><span>自动连播下一集</span><div class="grow"></div><div class="switch" id="swAutoNext"></div></div>
+        <div class="setting-row"><span>弹幕默认开启</span><div class="grow"></div><div class="switch" id="swDanmuOn"></div></div>
+        <div class="setting-row"><span>暂停时后台预缓冲<em class="muted" style="font-style:normal;font-size:12px">（暂停期间继续向前缓存，续播/拖动更快出画；进度条浅青色段为预取前沿）</em></span><div class="grow"></div><div class="switch" id="swPausePrebuffer"></div></div>
+        <div class="setting-row"><span>预缓冲时长</span><div class="grow"></div><select class="input" id="selPrebufferMin" style="width:110px"><option value="1">1 分钟</option><option value="3">3 分钟</option><option value="5">5 分钟</option><option value="10">10 分钟</option></select></div>
+      </div>
+      <div class="card">
+        <div class="card-head"><h3>服务状态</h3><div class="grow"></div><button class="btn sm" id="btnRefreshStatus">刷新</button></div>
+        <div id="statusHost" class="mono-note"></div>
+        <div class="row wrap" style="margin-top:12px">
+          <button class="btn sm" id="btnOpenDataDir"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:14px;height:14px"><path d="M3 6a1 1 0 0 1 1-1h5.5l2 2.5H20a1 1 0 0 1 1 1V18a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/></svg> 打开数据目录</button>
+          <button class="btn sm" id="btnOpenLogDir">📄 打开日志目录</button>
+        </div>
+        <div class="row" style="margin-top:10px">
+          <span class="muted" style="font-size:12px">引擎日志</span>
+          <select class="input" id="selLogFile" style="width:150px">
+            <option value="main">main.log（网关）</option>
+            <option value="backend">backend.log（引擎）</option>
+            <option value="play">play-debug.log（播放诊断）</option>
+          </select>
+          <button class="btn sm" id="btnRefreshLog">刷新</button>
+          <label class="row" style="gap:6px;font-size:12px;cursor:pointer">
+            <input type="checkbox" id="ckLogAuto" style="accent-color:var(--accent)"> 自动刷新（5s）
+          </label>
+        </div>
+        <pre class="mono-note" id="engineLogView" style="max-height:260px;margin-top:10px">（暂无日志）</pre>
+      </div>
+    </section>
+
+    <!-- ============ 数据备份 ============ -->
+    <section class="s-page" id="tab-downloads">
+      <div class="card"><div class="card-head"><h3>视频下载</h3><span class="grow"></span><button id="clearDownloads" class="btn sm">清除历史</button></div>
+      <div class="muted tip">队列按顺序下载。请在退出应用前完成下载，历史仅保留文件名和下载结果。</div><div id="downloadsList"></div></div>
+    </section>
+    <section class="s-page" id="tab-data">
+      <div class="card"><div class="card-head"><h3>用户数据迁移</h3></div>
+        <div class="muted tip">包含订阅源、收藏、分集进度、搜索历史和偏好。字幕文件与缓存不导出。备份为明文，请妥善保存。</div>
+        <label class="setting-row"><input type="checkbox" id="includeAccounts">同时导出后端配置和账号凭据</label>
+        <div class="row"><button class="btn primary" id="profileExport">导出迁移备份</button><label class="btn" for="profileImport">导入迁移备份</label><input type="file" hidden id="profileImport" accept=".json"></div>
+      </div>
+      <div class="card">
+        <div class="card-head"><h3>本地配置（KV 数据库）</h3></div>
+        <div class="row">
+          <button class="btn" id="btnDbExport">导出配置 JSON</button>
+          <button class="btn" id="btnDbDownload">下载 wexfnwconfig.json</button>
+          <label class="btn" for="dbImportFile">导入配置（覆盖）</label>
+          <input type="file" id="dbImportFile" accept=".json" hidden>
+        </div>
+        <div class="muted tip">导入将整体替换当前配置（含网盘 Cookie、站源开关等），请谨慎操作。TVBox Win 与原 TVBox_Web 的 wexfnwconfig.json 结构一致，可直接互导迁移。</div>
+      </div>
+      <div class="card">
+        <div class="card-head"><h3>WebDAV 云备份</h3></div>
+        <div class="row" style="margin-bottom:10px">
+          <input class="input grow" id="wdServer" placeholder="WebDAV 服务器（https://dav.example.com/dav）">
+        </div>
+        <div class="row" style="margin-bottom:10px">
+          <input class="input" id="wdUser" placeholder="用户名" style="width:200px">
+          <input class="input" id="wdPass" type="password" placeholder="密码" style="width:200px">
+        </div>
+        <div class="row">
+          <button class="btn" id="btnWdSave">保存配置</button>
+          <button class="btn" id="btnWdTest">测试连接</button>
+          <button class="btn primary" id="btnWdBackup">备份到云端</button>
+          <button class="btn danger" id="btnWdRestore">从云端恢复</button>
+          <button class="btn danger" id="btnWdDelete">删除云端配置</button>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-head"><h3>转存日志</h3><div class="grow"></div><button class="btn sm" id="btnLogsRefresh">刷新</button></div>
+        <div id="logsHost"></div>
+        <div id="logView" class="mono-note hidden"></div>
+      </div>
+    </section>
+
+    <!-- ============ 关于 ============ -->
+    <section class="s-page" id="tab-about">
+      <div class="card center-card">
+        <div class="about-logo">TV</div>
+        <h2>QTM影视</h2>
+        <div class="muted" id="aboutVersion">v1.5.20</div>
+        <div class="about-desc">跨平台影视聚合播放器的 Windows 桌面版。内嵌双引擎：Node 爬虫宿主（94 个内置站）+ 外部 TVBox 源引擎（CMS / AppYs / drpy-js 沙箱），流代理支持音轨二进制改写与 M3U8 重写，弹幕引擎自动匹配。</div>
+        <div class="mono-note" id="aboutInfo"></div>
+        <div class="row" style="justify-content:center;margin-top:14px;flex-wrap:wrap">
+          <span class="badge gray">服务仅监听本机，不对局域网开放</span>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-head"><h3>版本更新</h3></div>
+        <div class="tip">安装版通过 GitHub Releases 自动更新：发现新版本后后台静默下载，退出应用时自动安装；可手动检查，也可下载完成后立即重启安装。</div>
+        <div class="setting-row">
+          <span>当前版本</span>
+          <div class="grow"></div>
+          <span class="muted" id="curVersion">…</span>
+        </div>
+        <div id="releaseNotes" class="mono-note hidden" style="white-space:pre-wrap;max-height:240px;overflow:auto"></div>
+        <div class="setting-row" id="autoUpdateRow">
+          <span id="autoStatus" class="muted">自动更新</span>
+          <div class="grow"></div>
+          <button class="btn" id="btnAutoCheck">检查更新</button>
+          <button class="btn primary hidden" id="btnInstallUpdate">重启安装</button>
+        </div>
+        <div class="setting-row hidden" id="updateProgressRow">
+          <div class="grow" style="background:rgba(128,128,128,.18);border-radius:6px;height:10px;overflow:hidden">
+            <div id="updateProgress" style="width:0%;height:100%;background:var(--accent,#4a9eff);transition:width .3s"></div>
+          </div>
+          <span class="muted" id="updatePercent" style="margin-left:10px;min-width:44px;text-align:right">0%</span>
+        </div>
+        <div class="tip" style="margin-top:6px">绿色版（便携版）不支持自动更新，可配置备用更新源检查新版本（JSON：<code>{"version":"1.5.0","url":"下载页","notes":"说明"}</code>）。</div>
+        <div class="setting-row">
+          <span>备用更新源</span>
+          <div class="grow"></div>
+          <input class="input grow" id="updateFeedUrl" placeholder="https://…/latest.json（留空关闭）" style="max-width:420px">
+        </div>
+        <div class="setting-row">
+          <span id="updateStatus" class="muted"></span>
+          <div class="grow"></div>
+          <button class="btn" id="btnCheckUpdate">备用检查</button>
+          <button class="btn primary hidden" id="btnOpenDownload">前往下载</button>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<!-- 网盘详情抽屉 -->
+<div class="overlay" id="provOverlay">
+  <div class="modal" style="width:min(600px,calc(100vw - 48px))">
+    <div class="modal-head"><span id="provTitle">网盘配置</span><span class="spacer"></span>
+      <button class="icon-btn" id="btnProvClose">✕</button>
+    </div>
+    <div class="modal-body" id="provBody"></div>
+    <div class="modal-foot" id="provFoot"></div>
+  </div>
+</div>
+
+<script type="module" src="/js/settings.js"></script>
+</body>
+</html>

@@ -1,0 +1,669 @@
+'use strict';
+/**
+ * External TVBox source engine.
+ *
+ * Turns arbitrary TVBox config URLs (饭太硬-style "JPEG + base64" payloads, commented
+ * JSON, plain JSON) into annotated configs, and executes their sites on Node without
+ * the Android Dex runtime:
+ *   - type 0/1  CMS (苹果CMS provide/vod, JSON & XML)        -> cmsEngine
+ *   - csp_AppYsV2 / csp_AppYsV3 generic app APIs             -> appysEngine
+ *   - js: inline / *.js drpy-style spiders                   -> drpyEngine (worker sandbox)
+ *   - csp_* classes with a native built-in equivalent        -> backend alias proxy
+ *   - type 4 sites + config.lives (m3u/txt/json)             -> livesEngine (incl. a
+ *     virtual "📺 直播" site rendered through the normal video grid)
+ *   - everything else (dex jar spiders)                      -> honest per-site error
+ *
+ * Source configuration, cache and dispatch live here. Protocol adapters are in ./sources/.
+ */
+const { httpRequest, endpoints, setEndpoints } = require('./sources/http');
+const { cleanJsonText, tryJsonParse, parseConfigBuffer, fetchTVBoxConfig, fetchWarehouseList } = require('./sources/config');
+const { CORPUS_URL, setCorpusDir, matchCorpusSite, getCorpusRegistry, buildCorpusSourceState } = require('./sources/corpus');
+const { cmsEngineCall, appysEngineCall } = require('./sources/adapters');
+const { getLives, collectLiveGroups, livesEngineCall, parseM3UChannels, parseTxtChannels } = require('./sources/lives');
+const { pansooEngineCall } = require('./sources/pansoo');
+const { killStateWorkers, drpyEngineCall } = require('./sources/drpy');
+
+const CONFIG_CACHE_MS = 10 * 60 * 1000;
+let backendOkCache = { at: 0, ok: false };
+function init(opts = {}) {
+  setEndpoints(opts);
+  backendOkCache = { at: 0, ok: false };
+  if (opts.corpusDir) setCorpusDir(opts.corpusDir);
+}
+
+/* ================================================================
+ * Engine resolution & annotation
+ * ================================================================ */
+// jar classes served by the native PanSoo (九七盘搜) adapter — rich netdisk data
+const CSP_PANSOO = new Set(['S_zps', 'MiSou', 'PanSearch', 'YpanSo']);
+
+const CSP_ALIAS = {
+  douban: 'douban', DOUBAN: 'douban', Douban: 'douban',
+  wogg: 'muou', WoGG: 'muou', WOGG: 'muou', Wogg: 'muou',
+  AiNewWogg: 'wogg', NewWogg: 'wogg',   // 玩偶|4K（王二小等 Guard 包）→ 内置玩偶站
+  huya: 'huya', Huya: 'huya',
+  // 盘搜/网盘聚合类 jar（饭太硬 私有四盘、肥猫 本地代理盘搜）→ 内置网盘聚合搜索
+  BpanSo: 'jutou',
+  XiPan: 'jutou',
+  // 饭太硬 28 锁定站的内容等价映射（同名优先：文采/热播/易听；类别对齐：秒播/多线/动漫/听书/体育）
+  DouDou: 'douban', YGP: 'douban', Music: 'musicaikg', Seedhub: 'huajuan',
+  T4: 'pianku', NewCz: 'libvio', Hmys: 'hanxiaoquan', Bttwoo: 'bobo',
+  Nmyswv: 'wexYueYue', Jpys: 'wencai', AppTT: 'rebo', Fy: 'appv7dashixiong',
+  App99: 'rebo', AppSx: 'wexYueYue', Auete: 'libvio', SixV: 'jutou',
+  AiDj: 'duanjuxingya', Dm84: 'pianku', Kanqiu: 'huya', LiveGz: 'douyu',
+  Alllive: 'douyu', Tingshu275: 'bookaishijie', KkSs: 'huajuan', UuSs: 'jutou',
+  douyu: 'douyu', Douyu: 'douyu',
+  bilibili: 'bilibili', Bilibili: 'bilibili', Bili: 'bilibili', bili: 'bilibili',
+  duoduo: 'duoduo', DuoDuo: 'duoduo',
+  huban: 'huban', Huban: 'huban',
+  muou: 'muou', MuOu: 'muou',
+  // 王二小 Guard 包（csp_*Guard）→ 内置同名站：类名核心与后端 key 对应
+  PanConfig: 'baseset', MyPan: 'mypan', HuaJuan: 'huajuan', GuanYing: 'guanying',
+  QwMkv: 'qwmkv', PianKu: 'pianku', JuTou: 'jutou', Libvio: 'libvio',
+  ZhiNan4K: 'zhinan4k', WoNiu4K: 'woniu4k', Pan1Me: 'pan123ziyuan', YiDong4K: 'yidong4k',
+  HanXiaoQuan: 'hanxiaoquan', GuaZi: 'guazi', DuBoKu: 'wexDuBoKu', YueYue: 'wexYueYue',
+  WenCai: 'wencai', FengYe4K: 'wexfengye4k', YiYs: 'yiyingshi', ReBo: 'rebo',
+  BoBo: 'bobo', IkanBot: 'ikanbot', HuYa: 'huya', DouYu: 'douyu',
+  ManJuAiHongGuo: 'manjuhongguo', ManJuAiHuoLong: 'manjuhuolong', ManJuAiQiMao: 'manjuqimao',
+  ManJuAiXiFan: 'manjuxifan', ManJuAiHeMa: 'hema',
+  DuanJuAiHaoKan: 'baiduduanju', DuanJuAiQiMiao: 'duanjuqimiao',
+  DuanJuAiXingYa: 'duanjuxingya', DuanJuAiWeiGuan: 'duanjuweiguan',
+  AnimeXiFan: 'animexifan', AnimeCiYuanCheng: 'animeciyuancheng', AnimeAiMoDu: 'animemodu',
+  BookHongGuo: 'bookhongguo', BookHeMa: 'bookhema', BookAiYueTing: 'bookaiyueting',
+  ChildrenAiBaoBao: 'childrenaibaobao', ChildrenAiBeiWa: 'childrenaibeiwa', ChildrenAiTuTu: 'childrenaitutu',
+  MusicAiQingTing: 'musicaiqingting', MusicAiKuWoa: 'musicaikuwoa', MusicAi163: 'musicai163',
+  MusicAiKuWo: 'musicaikuwo', MusicAiLunHui: 'musicailunhui',
+  SportAiFeiQiu: 'sportaifeiqiu', SportAiGuaZi: 'sportaiguazi', SportAiKanQiuTong: 'sportaikanqiutong',
+  SportAiKanqiu: 'sportaikanqiu', SportAiKaFei: 'sportaikafei', SportAiWwe: 'sportaiwwe',
+  FakeAi115Share: 'fake115share', BiliYs: 'biliys',
+  SoAiHaiYin: 'soaihaiyin', SoAiPanSoo: 'soaipansoo', SoKaKa: 'sokaka', Push: 'push',
+  // 摸鱼儿 / 四次元等 Guard 包的同名内置站
+  FishConfig: 'baseset', Config: 'baseset', ALLLive: 'livetovod',
+  Yidong4K: 'yidong4k', WoNiu: 'woniu4k', Gying: 'guanying', FishCloud: 'huajuan',
+  Duboku: 'wexDuBoKu', Ikanbot: 'ikanbot', BiliYS: 'biliys',
+  AnimeXifan: 'animexifan', AnimeHuazi: 'animehuazi',
+  ShortQimao: 'duanjuqimiao', ShortHema: 'hema', ShortWeiguan: 'duanjuweiguan',
+  ShortHaokan: 'baiduduanju', ShortXingya: 'duanjuxingya',
+  '4KZhinan': 'zhinan4k', PanWebShareHJ: 'huajuan',
+  Hxq: 'hanxiaoquan', FishHxq: 'hanxiaoquan', AppRJ: 'rebo',
+  QingtingFM: 'musicaiqingting', SportsFeiqiu: 'sportaifeiqiu',
+  SportQiutong: 'sportaikanqiutong', QiutongTY: 'sportaikanqiutong',
+  MyDrive: 'mypan',
+  Kugou: 'musicaikg', SaoHuo: 'rebo', Czsapp: 'rebo', CZ: 'rebo',
+  Kan360: 'guazi', SP360: 'guazi', KZN: 'zhinan4k', JSo: 'sokaka',
+  TuXiaoBei: 'childrenaitutu', BeiLeHu: 'childrenaibeiwa',
+  TingBookJinXia: 'bookaiyueting', TingJinxia: 'bookaiyueting',
+  Sports88: 'sportaikanqiu', SportsKafei: 'sportaikafei', Sir88: 'sportaikanqiu',
+  Xb6v: 'pianku', New6v: 'pianku', MeijuMi: 'pianku',
+  Hanquan: 'hanxiaoquan'
+};
+
+function stripGuard(cls) {
+  const m = /^(.+?)Guard$/i.exec(cls);
+  return m ? m[1] : cls;
+}
+
+function resolveMaybeRelative(u, base) {
+  try {
+    return new URL(u, base).href;
+  } catch (e) {
+    return u;
+  }
+}
+
+function resolveDrpySpecFromSite(site, baseUrl) {
+  const api = typeof site.api === 'string' ? site.api.trim() : '';
+  const ext = site.ext;
+  const extStr = typeof ext === 'string' ? ext.trim()
+    : (ext && typeof ext === 'object' && typeof ext.ext === 'string' ? ext.ext.trim()
+      : (ext && typeof ext === 'object' && typeof ext.url === 'string' ? ext.url.trim() : ''));
+  if (/^js:/i.test(api)) {
+    return { kind: 'inline', code: api.slice(3), baseUrl };
+  }
+  const isJsFile = (x) => !!x && /\.js(\?|#|$)/i.test(x) && (/^https?:\/\//i.test(x) || x.startsWith('./') || x.startsWith('/'));
+  // drpy convention: api names the ENGINE file (drpy2.min.js) while ext names the
+  // actual spider source — prefer ext when both are .js urls.
+  const candidates = isJsFile(extStr) ? [extStr, api] : [api, extStr].filter(isJsFile);
+  const jsUrlCandidate = candidates[0];
+  if (jsUrlCandidate) {
+    return { kind: 'url', url: resolveMaybeRelative(jsUrlCandidate, baseUrl), baseUrl: resolveMaybeRelative(jsUrlCandidate, baseUrl) };
+  }
+  if (/^https?:\/\//i.test(api) && Number(site.type) === 3) {
+    // type 3 with a bare http api: treat as spider js url (drpy convention)
+    return { kind: 'url', url: api, baseUrl: api };
+  }
+  if (/^js:/i.test(extStr)) {
+    return { kind: 'inline', code: extStr.slice(3), baseUrl };
+  }
+  return null;
+}
+
+async function probeBackend() {
+  const now = Date.now();
+  // 正缓存 60s / 负缓存仅 1.5s：引擎冷启动需 3~11s，若失败也缓存 60s，
+  // 启动头几秒点一次内置站点会导致全站"不可用"整整一分钟（引擎早已就绪）
+  const ttl = backendOkCache.ok ? 60000 : 1500;
+  if (now - backendOkCache.at < ttl) return backendOkCache.ok;
+  try {
+    const r = await httpRequest(endpoints.backendUrl.replace(/\/$/, '') + '/health', { timeout: 3000, allowLoopback: true });
+    backendOkCache = { at: now, ok: r.statusCode === 200 };
+  } catch (e) {
+    backendOkCache = { at: now, ok: false };
+  }
+  return backendOkCache.ok;
+}
+
+function resolveSiteEngine(site, baseUrl) {
+  const api = typeof site.api === 'string' ? site.api.trim() : '';
+  const type = Number(site.type);
+
+  const unsupported = (reason) => ({ engine: 'unsupported', ok: false, reason });
+
+  if (type === 4 && api) return { engine: 'live', ok: true };
+  if ((type === 0 || type === 1) && /^https?:\/\//i.test(api)) return { engine: 'cms', ok: true };
+  if (type === 3 || /^csp_/i.test(api)) {
+    const drpySpec = type === 3 ? resolveDrpySpecFromSite(site, baseUrl) : null;
+    if (drpySpec) return { engine: 'drpy', ok: true, drpy: drpySpec };
+    if (/^csp_/i.test(api)) {
+      const cls0 = api.slice(4);
+      const cls = stripGuard(cls0);
+      // 换皮重打包常见类名后缀（嗷呜 aowu 订阅的 *Amns 等）：后缀会让
+      // 内置等价映射（AppYs/PANSOO/CSP_ALIAS）整体落空，全部掉进 jar
+      // 运行时（加固包在桌面端必炸）。剥后缀后再各查一遍
+      const stripped = cls.replace(/(?:amnsv2|amns)$/i, '');
+      if (/^AppYsV2$/i.test(cls) || /^AppYsV2$/i.test(stripped)) return { engine: 'appys', ok: true, version: 2 };
+      if (/^AppYsV3$/i.test(cls) || /^AppYsV3$/i.test(stripped)) return { engine: 'appys', ok: true, version: 3 };
+      if (CSP_PANSOO.has(cls) || CSP_PANSOO.has(cls0) || CSP_PANSOO.has(stripped)) return { engine: 'pansoo', ok: true };
+      // Ai/New 前缀变体（AiNewWoggGuard、AiNewHuaJuan 等）：剥前缀后再查映射
+      const deprefixed = cls.replace(/^(?:wex|live|ai|new)+/i, '');
+      // 小虎斑 CAT 包：csp_HB<类名>CAT / csp_<类名>CAT，剥 HB 前缀与 CAT 后缀
+      const decat = cls.replace(/^HB/i, '').replace(/CAT$/i, '');
+      const decatDeprefixed = decat.replace(/^(?:wex|live|ai|new)+/i, '');
+      const aliasCI = (name) => {
+        if (!name) return undefined;
+        if (CSP_ALIAS[name]) return CSP_ALIAS[name];
+        const lower = name.toLowerCase();
+        for (const [k, v] of Object.entries(CSP_ALIAS)) if (k.toLowerCase() === lower) return v;
+        return undefined;
+      };
+      let alias = aliasCI(cls) || aliasCI(cls0) || aliasCI(stripped) || aliasCI(deprefixed) || aliasCI(decat) || aliasCI(decatDeprefixed);
+      if (!alias && /appv7$/i.test(cls)) {
+        // AppV7 系列靠 ext.config 区分站点（师兄/粉猪/追剧/柚子/太奇/黄人）
+        const cfg = site.ext && typeof site.ext === 'object' ? site.ext.config : '';
+        alias = { AppV7Dsx: 'appv7dashixiong', AppV7Fz: 'appv7fenzhu', AppV7Zjdr: 'appv7zhuijudaren',
+          AppV7Xyz: 'appv7xiaoyouzi', AppV7Mtq: 'appv7mengtaiqi', AppV7Xhr: 'appv7xiaohuangren' }[cfg];
+      }
+      if (alias) return { engine: 'backend', ok: true, alias };
+      // 采集类 jar（cms10 等）：ext 就是苹果CMS 接口地址，直接走 CMS 引擎
+      const extStr = typeof site.ext === 'string' ? site.ext.trim() : '';
+      if (/^https?:\/\//i.test(extStr) && /api\.php|provide\/vod/i.test(extStr)) {
+        return { engine: 'cms', ok: true, cmsBase: extStr };
+      }
+      // local JS-equivalent from the vendored corpus (zero-install substitution)
+      const corpusMatch = matchCorpusSite(site.name || '');
+      if (corpusMatch) {
+        return { engine: 'drpy', ok: true, drpy: { kind: 'corpus', file: corpusMatch.file, baseUrl: '' }, corpus: true };
+      }
+      return unsupported(`站点使用安卓 jar 爬虫（${api}），Web 端不支持`);
+    }
+    return unsupported('无法识别的站点接口格式');
+  }
+  if ((type === 0 || type === 1) && !/^https?:\/\//i.test(api)) {
+    return unsupported('采集站点缺少有效的 api 地址');
+  }
+  return unsupported(`站点类型 type=${site.type ?? '?'} 暂不支持`);
+}
+
+/* ================================================================
+ * Source registry
+ * ================================================================ */
+const sources = new Map(); // srcUrl -> state
+const sourceInflight = new Map(); // srcUrl -> Promise<state>
+const SOURCE_KEEP = 5;
+
+/* ---- 常驻资源回收 ----
+ * drpy worker 每站一个线程且预载 crypto-js：280 个 corpus 站全量点过就是
+ * 280 个常驻线程。空闲超 10 分钟的 worker 定期回收（下次调用会自动重建）。
+ * dispatchExtSpider 结果缓存只增不删：500 条上限 + TTL 清扫。 */
+const DRPY_WORKER_IDLE_MS = 10 * 60e3;
+function janitorSweep() {
+  const now = Date.now();
+  for (const st of sources.values()) {
+    if (!st || !st.drpyWorkers) continue;
+    for (const [key, rec] of st.drpyWorkers) {
+      if (rec.pending && rec.pending.size > 0) { rec.lastUsed = now; continue; }
+      if (rec.lastUsed && now - rec.lastUsed > DRPY_WORKER_IDLE_MS) {
+        st.drpyWorkers.delete(key);
+        try { rec.worker.terminate(); } catch (e) {}
+      }
+    }
+  }
+  const c = dispatchExtSpider._cache;
+  if (c && c.size) {
+    for (const [k, v] of c) if (now - v.at > 120000) c.delete(k);
+    if (c.size > 500) {
+      const ks = [...c.entries()].sort((a, b) => a[1].at - b[1].at);
+      for (let i = 0; i < ks.length - 400; i++) c.delete(ks[i][0]);
+    }
+  }
+}
+if (typeof setInterval === 'function') {
+  const t = setInterval(janitorSweep, 5 * 60e3);
+  if (t.unref) t.unref();
+}
+
+function buildState(srcUrl, config, warnings) {
+  const baseUrl = (() => {
+    try { return new URL('.', srcUrl).href; } catch (e) { return srcUrl; }
+  })();
+  const sites = Array.isArray(config.sites) ? config.sites.filter((s) => s && typeof s === 'object') : [];
+
+  // dedupe keys (wild configs repeat keys); keep the original key for config_raw
+  const seen = new Set();
+  for (const s of sites) {
+    if (!s.key) s.key = String(s.name || Math.random().toString(36).slice(2, 8));
+    s._origKey = String(s.key);
+    let k = String(s.key);
+    let i = 2;
+    while (seen.has(k)) k = `${s.key}_${i++}`;
+    s.key = k;
+    seen.add(k);
+  }
+
+  const livesEntries = Array.isArray(config.lives) ? config.lives : [];
+  const state = {
+    url: srcUrl,
+    baseUrl,
+    config,
+    sites,
+    byKey: new Map(),
+    livesPromise: null,
+    livesGroups: null,
+    drpyWorkers: new Map(), // siteKey -> worker record
+    appysCache: new Map(),  // siteKey -> resolved bases
+    createdAt: Date.now()
+  };
+
+  if (livesEntries.length) {
+    sites.unshift({
+      key: '__lives__',
+      name: '📺 直播',
+      type: 4,
+      api: '_lives',
+      searchable: 1,
+      _ext: true, _engine: 'live', _ok: true, _virtualLives: true
+    });
+  }
+
+  let playable = 0;
+  let unsupportedCount = 0;
+  for (const s of sites) {
+    s._extSrc = srcUrl; // bind each site to its owning config (frontend routing)
+    if (s._virtualLives) { playable++; state.byKey.set(s.key, s); continue; }
+    const r = resolveSiteEngine(s, baseUrl);
+    s._ext = true;
+    s._engine = r.engine;
+    s._ok = !!r.ok;
+    s._reason = r.reason || '';
+    if (r.alias) s._alias = r.alias;
+    if (r.cmsBase) s._extCmsBase = r.cmsBase;
+    if (r.corpus) s._corpus = true;
+    if (r.drpy) s._drpy = r.drpy;
+    if (r.version) s._appysVersion = r.version;
+    if (s._ok) playable++; else unsupportedCount++;
+    state.byKey.set(String(s.key), s);
+  }
+
+  state.stats = { total: sites.length, playable, unsupported: unsupportedCount, hasLives: livesEntries.length > 0 };
+  state.warnings = warnings;
+  return state;
+}
+
+async function getSource(srcUrl, force = false) {
+  if (srcUrl === CORPUS_URL) {
+    // built-in vendored corpus: rebuild cheaply, never hit the network
+    let st = sources.get(srcUrl);
+    if (!st || force) {
+      st = buildCorpusSourceState();
+      sources.set(srcUrl, st);
+    }
+    return st;
+  }
+  let st = sources.get(srcUrl);
+  if (srcUrl.startsWith('local://')) {
+    // 本地文件导入的源：配置内容在渲染层本机存储，加载时经 config_local 注入
+    if (st) return st;
+    throw new Error('本地源尚未加载，请在主界面重新选择该源（配置内容保存在本机）');
+  }
+  if (!force && st && Date.now() - st.createdAt < CONFIG_CACHE_MS) return st;
+
+  // coalesce concurrent fetches (e.g. aggregate search hitting N sites at once
+  // right after TTL expiry) so the config is downloaded and parsed exactly once
+  let pending = sourceInflight.get(srcUrl);
+  if (!pending) {
+    pending = (async () => {
+      const { config, warnings } = await fetchTVBoxConfig(srcUrl);
+      const fresh = buildState(srcUrl, config, warnings);
+      const prev = sources.get(srcUrl);
+      if (prev && prev !== fresh) killStateWorkers(prev); // don't leak the old state's workers
+      sources.set(srcUrl, fresh);
+      if (sources.size > SOURCE_KEEP) {
+        const oldest = [...sources.entries()].sort((a, b) => a[1].createdAt - b[1].createdAt)[0];
+        if (oldest && oldest[0] !== srcUrl) {
+          killStateWorkers(oldest[1]);
+          sources.delete(oldest[0]);
+        }
+      }
+      return fresh;
+    })().finally(() => {
+      sourceInflight.delete(srcUrl);
+    });
+    sourceInflight.set(srcUrl, pending);
+  }
+  return pending;
+}
+
+/* ================================================================
+ * Backend alias proxy (csp_* -> built-in nodejs spiders)
+ * ================================================================ */
+async function backendProxyCall(site, action, payload) {
+  // upstreams rate-limit back-to-back SEARCHES on the same spider (a search
+  // right after a previous search gets hung until their ~15s timeout). Only
+  // searches are throttled — detail/play calls (browsing, episode switching)
+  // must stay instant.
+  if (action === 'search') {
+    const SPIDER_MIN_GAP = 8000;
+    const last = backendProxyCall._last || (backendProxyCall._last = new Map());
+    const k = site._alias + ':' + action;
+    const wait = SPIDER_MIN_GAP - (Date.now() - (last.get(k) || 0));
+    if (wait > 0) await new Promise(r => setTimeout(r, wait));
+    last.set(k, Date.now());
+  }
+  // 引擎未就绪时先等待（最多 ~12s）而不是立即报错——冷启动 3~11s 内
+  // 点击内置站点应表现为"稍等即出内容"
+  let ok = await probeBackend();
+  if (!ok) {
+    for (let i = 0; i < 5 && !ok; i++) {
+      await new Promise(r => setTimeout(r, 2500));
+      ok = await probeBackend();
+    }
+  }
+  if (!ok) throw new Error('本地引擎尚未就绪（正在启动，稍候重试）');
+  const body = JSON.stringify(payload || {});
+  const r = await httpRequest(`${endpoints.backendUrl.replace(/\/$/, '')}/spider/${site._alias}/${action}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body,
+    timeout: 25000,
+    allowLoopback: true
+  });
+  const obj = tryJsonParse(r.body.toString('utf8'));
+  if (obj === undefined) throw new Error(`内置爬虫返回异常 (HTTP ${r.statusCode})`);
+  // 后端 5xx 时 body 形如 {error:'Internal Server Error', message:'115 Cookie 未配置…'}：
+  // 抛出 message（真实原因）而非返回对象——否则播放器只显示泛化的 error 字段
+  if (obj && obj.error) throw new Error(String(obj.message || obj.error));
+  return obj;
+}
+
+/* ================================================================
+ * Dispatcher
+ * ================================================================ */
+const ACTIONS = new Set(['init', 'home', 'category', 'detail', 'play', 'search']);
+
+async function dispatchExtSpider(srcUrl, key, action, payload, abortToken) {
+  // short-lived result cache: episode switching and re-opening a recently
+  // watched item skip the multi-second upstream resolution entirely。
+  // search 不缓存（时效性强，重复搜索必须实时）；play/detail 保留短期缓存
+  const CACHE_TTL = { play: 120000, detail: 60000 };
+  let __cacheKey = null;
+  if (CACHE_TTL[action]) {
+    dispatchExtSpider._cache = dispatchExtSpider._cache || new Map();
+    // 缓存键必须含 pg：搜索/分类按页翻页时缺 pg 会 60s 内返回第 1 页缓存
+    const ck = srcUrl + '|' + key + '|' + action + '|' + JSON.stringify([payload && payload.id, payload && payload.wd, payload && payload.flag, payload && payload.pg, payload && payload.extend]);
+    const hit = dispatchExtSpider._cache.get(ck);
+    if (hit && Date.now() - hit.at < CACHE_TTL[action] && !(abortToken && abortToken.stopped)) return hit.val;
+    __cacheKey = ck;
+  }
+  const exec = async () => {
+    if (!ACTIONS.has(action)) return { error: '未知操作: ' + action };
+    let state;
+    try {
+      state = await getSource(srcUrl);
+    } catch (e) {
+      return { error: '加载配置源失败: ' + ((e && e.message) || e) };
+    }
+    const site = state.byKey.get(String(key));
+    if (!site) return { error: '站点不存在（配置源可能已更新），请重新加载源' };
+
+    const __stash = (val) => {
+      if (__cacheKey && val && !val.error) {
+        // 详情无选集不缓存：站点偶发限流/反爬变体会产出 metadata-only 详情
+        // （实测同片半小时内忽有忽无），缓存住会让 60s 内的重试拿到同一份
+        // 坏结果，播放器直接判死「没有可用线路」
+        if (action === 'detail') {
+          const v0 = val && Array.isArray(val.list) && val.list[0];
+          if (!v0 || !v0.vod_play_url) return val;
+        }
+        dispatchExtSpider._cache.set(__cacheKey, { at: Date.now(), val });
+      }
+      return val;
+    };
+    if (abortToken && abortToken.stopped) return { error: '客户端已取消' };
+    try {
+      switch (site._engine) {
+        case 'cms': return __stash(await cmsEngineCall(site, action, payload || {}));
+        case 'appys': return __stash(await appysEngineCall(state, site, action, payload || {}));
+        case 'drpy': return __stash(await drpyEngineCall(state, site, action, payload || {}));
+        case 'backend': return __stash(await backendProxyCall(site, action, payload || {}));
+        case 'pansoo': return __stash(await pansooEngineCall(action, payload || {}));
+        case 'live': return __stash(await livesEngineCall(state, site, action, payload || {}));
+        default:
+          return __stash({ error: site._reason || '该站点在 Web 端不可用' });
+      }
+    } catch (e) {
+      return { error: (e && e.message) || String(e) };
+    }
+  };
+  // 并发合并：同一 detail/play 的重复请求（双击/多窗口）共享同一个执行
+  // ——否则每个都完整跑一遍多秒级的上游解析（PanSoo 的 push 解析在
+  // 会话饥饿时单次可达 55s，重复请求等于翻倍）
+  if (__cacheKey) {
+    dispatchExtSpider._inflight = dispatchExtSpider._inflight || new Map();
+    const inflight = dispatchExtSpider._inflight.get(__cacheKey);
+    if (inflight) return inflight;
+    const p = exec().finally(() => dispatchExtSpider._inflight.delete(__cacheKey));
+    dispatchExtSpider._inflight.set(__cacheKey, p);
+    return p;
+  }
+  return exec();
+}
+
+/* ================================================================
+ * HTTP endpoint handlers (main/server.js)
+ * ================================================================ */
+function writeJson(res, code, obj) {
+  const body = JSON.stringify(obj);
+  res.writeHead(code, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Access-Control-Allow-Origin': '*',
+    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+    'Cache-Control': 'no-store'
+  });
+  res.end(body);
+}
+
+async function handleConfigEndpoint(_req, res, srcUrl, force) {
+  if (!srcUrl) return writeJson(res, 400, { error: '缺少 url 参数' });
+  try {
+    const state = await getSource(srcUrl, force === '1');
+    // Kick off lives collection but don't let a slow live server block the
+    // dropdown: cap the wait, collection continues in the background.
+    await Promise.race([
+      getLives(state),
+      new Promise((r) => setTimeout(r, 6000))
+    ]);
+    return writeJson(res, 200, {
+      config: {
+        sites: state.sites,
+        lives: state.config.lives || [],
+        parses: state.config.parses || []
+      },
+      stats: state.stats,
+      warnings: state.warnings || []
+    });
+  } catch (e) {
+    return writeJson(res, 200, { error: (e && e.message) || String(e) });
+  }
+}
+
+function readBody(req) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let size = 0;
+    req.on('data', (c) => {
+      size += c.length;
+      if (size > 1024 * 1024) {
+        req.destroy();
+        return reject(new Error('请求体过大'));
+      }
+      chunks.push(c);
+    });
+    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+    req.on('error', reject);
+  });
+}
+
+async function handleSpiderEndpoint(req, res, srcUrl, key, action) {
+  if (!srcUrl) return writeJson(res, 400, { error: '缺少 src 参数' });
+  let payload = {};
+  try {
+    const text = await readBody(req);
+    if (text) payload = tryJsonParse(text) || {};
+  } catch (e) { /* empty body is fine */ }
+  const abortToken = { stopped: false };
+  // 用 res 的 close 判定客户端断开：req 的 'close' 在 body 读完的
+  // nextTick 即触发（Node 24 语义），监听挂上时事件早已错过——旧写法
+  // 是死代码，弃掉的搜索会一直占用 drpy 槽位并打满上游
+  res.on('close', () => { if (!res.writableEnded) abortToken.stopped = true; });
+  const out = await dispatchExtSpider(srcUrl, key, action, payload, abortToken);
+  if (!res.destroyed && !res.writableEnded) writeJson(res, 200, out);
+  else if (!res.writableEnded) { try { res.end(); } catch (e) {} }
+}
+
+/** Unannotated config for /api/ext/config_raw — strips our internal
+ *  fields, restores original keys, drops the web-only virtual lives site. */
+function buildPlainConfig(state) {
+  const sites = state.sites
+    .filter((s) => !s._virtualLives)
+    .map((s) => {
+      const out = {};
+      for (const [k, v] of Object.entries(s)) {
+        if (k.startsWith('_')) continue;
+        out[k] = k === 'key' ? (s._origKey || v) : v;
+      }
+      return out;
+    });
+  return { ...state.config, sites };
+}
+
+async function handleConfigRawEndpoint(_req, res, srcUrl) {
+  if (!srcUrl) return writeJson(res, 400, { error: '缺少 url 参数' });
+  try {
+    const state = await getSource(srcUrl);
+    const plain = buildPlainConfig(state);
+    res.writeHead(200, {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Access-Control-Allow-Origin': '*'
+    });
+    return res.end(JSON.stringify(plain));
+  } catch (e) {
+    return writeJson(res, 500, { error: (e && e.message) || String(e) });
+  }
+}
+
+/** 内置 JS 语料库信息（原 /api/ext/dex_bridge 的 GET 分支，桥移除后保留语料计数） */
+function handleCorpusInfoEndpoint(_req, res) {
+  let corpusCount = 0;
+  try { corpusCount = getCorpusRegistry().entries.length; } catch (e) {}
+  return writeJson(res, 200, { corpusCount, corpusUrl: CORPUS_URL });
+}
+
+/** Merged m3u playlist of a source's lives, for external players (VLC etc). */
+async function handleLivesM3uEndpoint(_req, res, srcUrl) {
+  if (!srcUrl) return writeJson(res, 400, { error: '缺少 url 参数' });
+  try {
+    const state = await getSource(srcUrl);
+    const groups = await getLives(state);
+    const lines = ['#EXTM3U'];
+    for (const g of groups) {
+      for (const ch of g.channels) {
+        lines.push(`#EXTINF:-1 group-title="${g.name.replace(/"/g, '')}" tvg-logo="${ch.logo || ''}",${ch.name}`);
+        lines.push(ch.url);
+      }
+    }
+    res.writeHead(200, {
+      'Content-Type': 'application/vnd.apple.mpegurl; charset=utf-8',
+      'Access-Control-Allow-Origin': '*'
+    });
+    return res.end(lines.join('\n'));
+  } catch (e) {
+    return writeJson(res, 500, { error: (e && e.message) || String(e) });
+  }
+}
+
+
+/** 多仓导入：返回 {urls:[{name,url}]}，非多仓返回空数组 */
+async function handleWarehouseEndpoint(_req, res, srcUrl) {
+  if (!srcUrl) return writeJson(res, 400, { error: '缺少 url 参数' });
+  try {
+    const urls = await fetchWarehouseList(srcUrl);
+    return writeJson(res, 200, { urls });
+  } catch (e) {
+    return writeJson(res, 200, { error: (e && e.message) || String(e) });
+  }
+}
+
+/** 本地文件导入（中文名.json）：渲染层把本机保存的配置 POST 过来注入引擎 */
+async function handleLocalConfigEndpoint(req, res) {
+  try {
+    const text = await readBody(req);
+    const body = tryJsonParse(text) || {};
+    const name = String(body.name || '本地源.json');
+    const config = body.config;
+    if (!config || typeof config !== 'object' || (!Array.isArray(config.sites) && !Array.isArray(config.lives))) {
+      return writeJson(res, 200, { error: '本地文件不是有效的 TVBox 配置（缺少 sites/lives）' });
+    }
+    const srcUrl = 'local://' + name;
+    const state = buildState(srcUrl, config, []);
+    const prev = sources.get(srcUrl);
+    if (prev && prev !== state) killStateWorkers(prev);
+    sources.set(srcUrl, state);
+    await Promise.race([getLives(state), new Promise((r) => setTimeout(r, 6000))]);
+    return writeJson(res, 200, {
+      config: { sites: state.sites, lives: state.config.lives || [], parses: state.config.parses || [] },
+      stats: state.stats,
+      warnings: state.warnings || []
+    });
+  } catch (e) {
+    return writeJson(res, 200, { error: (e && e.message) || String(e) });
+  }
+}
+
+module.exports = {
+  init,
+  httpRequest,
+  fetchTVBoxConfig,
+  parseConfigBuffer,
+  cleanJsonText,
+  dispatchExtSpider,
+  handleConfigEndpoint,
+  handleSpiderEndpoint,
+  handleConfigRawEndpoint,
+  handleCorpusInfoEndpoint,
+  handleLivesM3uEndpoint,
+  handleWarehouseEndpoint,
+  handleLocalConfigEndpoint,
+  parseM3UChannels,
+  parseTxtChannels,
+  _internal: { buildState, resolveSiteEngine, getLives, collectLiveGroups, getSource, buildPlainConfig }
+};
