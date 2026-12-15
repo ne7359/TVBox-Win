@@ -2,7 +2,7 @@
  * TVBox Win — Electron 主进程入口
  * 职责：应用生命周期 / 主窗口·播放器窗口·设置窗口 / 托盘 / 单实例
  * 服务端（内嵌网关 + 后端引擎）由 ./server 与 ./backend-bridge 承担
- */
+ **/
 const { app, BrowserWindow, Tray, Menu, shell, ipcMain, nativeImage, dialog } = require('electron');
 const path = require('path');
 const fs = require('fs');
