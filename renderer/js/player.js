@@ -159,7 +159,7 @@ const PLAYER_UI_TARGETS = {
   prevNext: ['#btnPrev', '#btnNext'], volume: ['.vol-wrap'], time: ['#timeLabel'],
   danmu: ['#btnDanmu', '#btnDanmuMenu'], audio: ['#btnAudio'], subtitle: ['#btnSub'],
   speed: ['#btnSpeed'], skip: ['#btnSkip'], decode: ['#btnDecode'], pip: ['#btnPip'], shot: ['#btnShot'], rotate: ['#btnRotate'],
-  webFs: ['#btnWebFs'], fullscreen: ['#btnFs'],
+  fullscreen: ['#btnFs'],
   titlebar: ['#ptb'], pin: ['#btnPin'], info: ['#btnInfo'], panel: ['#btnPanel']
 };
 let playerUiHideMs = 2800;
@@ -1391,7 +1391,6 @@ function rotate() {
 
 // 全屏
 $('#btnFs').addEventListener('click', toggleFullscreen);
-$('#btnWebFs').addEventListener('click', toggleWebFs);
 function toggleFullscreen() {
   if (document.fullscreenElement) document.exitFullscreen();
   else document.documentElement.requestFullscreen().catch(() => {});   // 全屏整个页面，顶部条才能浮层显示
@@ -1418,18 +1417,23 @@ let hideTimer = 0;
 function pokeUI() {
   $('#ctrls').classList.remove('away');
   document.body.classList.add('ui-visible');   // 网页全屏/全屏时顶部条随之显示
+  window.tvboxNative?.setTitleBarOverlayVisible?.(true);
   stage.classList.remove('hide-cursor');
   clearTimeout(hideTimer);
   if (!playerUiHideMs) return;   // 0 = 永不自动隐藏
   hideTimer = setTimeout(() => {
-    if (!video.paused && !dragging && $$('.ctx-menu:not(.hidden)').length === 0) {
+    if (dragging || $$('.ctx-menu:not(.hidden)').length > 0) return;
+    document.body.classList.remove('ui-visible');   // 顶部条静止后必隐藏（含暂停时）
+    if (document.documentElement.classList.contains('is-webfs') || document.fullscreenElement) {
+      window.tvboxNative?.setTitleBarOverlayVisible?.(false);   // 右上角窗口按钮一并隐藏
+    }
+    if (!video.paused) {
       $('#ctrls').classList.add('away');
-      document.body.classList.remove('ui-visible');
       stage.classList.add('hide-cursor');
     }
   }, playerUiHideMs);
 }
-stage.addEventListener('mousemove', pokeUI);
+document.addEventListener('mousemove', pokeUI);   // 顶部条/选集面板上移动也算活动
 stage.addEventListener('mousedown', pokeUI);
 applyPlayerUi();
 

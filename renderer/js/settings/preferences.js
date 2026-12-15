@@ -86,7 +86,7 @@ const PLAYER_UI_ITEMS = [
   ['prevNext', '上一集 / 下一集按钮'], ['volume', '音量'], ['time', '播放时间'],
   ['danmu', '弹幕开关与弹幕设置'], ['audio', '音轨'], ['subtitle', '字幕'],
   ['speed', '倍速'], ['skip', '片头片尾'], ['decode', '解码方式'], ['pip', '画中画'], ['shot', '截图'], ['rotate', '旋转'],
-  ['webFs', '网页全屏'], ['fullscreen', '全屏'],
+  ['fullscreen', '全屏'],
   ['titlebar', '顶部标题栏（整条）'], ['pin', '置顶按钮'], ['info', '播放信息按钮'], ['panel', '剧集（选集）按钮']
 ];
 function playerUiOptions() {

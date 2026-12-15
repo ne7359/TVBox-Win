@@ -449,7 +449,10 @@ body { background: var(--bg-1); }
 
 /* 网页全屏 / 全屏：顶部条改为浮层，鼠标移动或单击唤出，静止后与控制条一起隐藏 */
 .is-webfs .side,
-:fullscreen .side { display: none; }
+:fullscreen .side {
+  position: fixed; top: 0; right: 0; bottom: 0; z-index: 70;
+  box-shadow: var(--shadow-2);
+}
 .is-webfs .p-layout,
 :fullscreen .p-layout { padding-top: 0; }
 .is-webfs .titlebar,
@@ -464,6 +467,13 @@ body { background: var(--bg-1); }
 :fullscreen body.ui-visible .titlebar {
   opacity: 1; transform: translateY(0); pointer-events: auto;
 }
+/* 顶部条右侧给窗口最小化/最大化/关闭按钮留位，避免盖住「剧集」等按钮 */
+.is-webfs .titlebar .tb-actions,
+:fullscreen .titlebar .tb-actions { margin-right: 148px; }
+.is-webfs .side.away,
+:fullscreen .side.away { transform: translateX(100%); margin-right: 0; }
+.is-webfs .side,
+:fullscreen .side { transition: transform 0.25s ease, opacity 0.25s; }
 
 /* 窄屏 */
 @media (max-width: 900px) {

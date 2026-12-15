@@ -224,6 +224,15 @@ const TITLEBAR_THEMES = {
   black: { color: '#0a0a0a', symbolColor: '#fafafa' },
   light: { color: '#fafafb', symbolColor: '#1d1d1f' }
 };
+ipcMain.handle('app:titlebar-overlay-visible', (e, visible) => {
+  const win = BrowserWindow.fromWebContents(e.sender);
+  if (!win || win.isDestroyed()) return;
+  try {
+    win.setTitleBarOverlay(visible
+      ? { ...overlayTheme }
+      : { color: '#00000000', symbolColor: '#00000000', height: overlayTheme.height });
+  } catch (err) {}
+});
 ipcMain.handle('app:set-titlebar-theme', (_e, mode) => {
   const t = Object.hasOwn(TITLEBAR_THEMES, mode) ? TITLEBAR_THEMES[mode] : TITLEBAR_THEMES.cinema;
   for (const w of BrowserWindow.getAllWindows()) {

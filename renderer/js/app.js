@@ -934,3 +934,8 @@ setInterval(async () => {
     autoUpdating = false;
   }
 }, 60e3);
+
+
+// 左侧栏默认隐藏：点左上角 QTM影视 滑出/收起，点导航项后自动收起
+$('#brandToggle')?.addEventListener('click', () => document.body.classList.toggle('nav-hidden'));
+$$('.sidebar .nav-item').forEach(btn => btn.addEventListener('click', () => document.body.classList.add('nav-hidden')));

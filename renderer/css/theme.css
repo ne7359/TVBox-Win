@@ -183,6 +183,14 @@ button { font-family: inherit; }
 }
 .nav-item.active .nav-badge { background: color-mix(in srgb, var(--accent) 25%, transparent); color: var(--text-1); }
 .sidebar .side-gap { flex: 1; }
+/* 左侧栏默认隐藏，点左上角 QTM影视 滑出（浮层，不挤压主区） */
+#brandToggle { cursor: pointer; -webkit-app-region: no-drag; user-select: none; }
+.sidebar {
+  position: fixed; left: 0; top: var(--tbh); bottom: 0; z-index: 80;
+  box-shadow: var(--shadow-2, 4px 0 24px rgba(0,0,0,.35));
+  transition: transform 0.25s ease;
+}
+body.nav-hidden .sidebar { transform: translateX(-105%); }
 .sidebar .side-foot {
   font-size: 11px; color: var(--text-3);
   padding: 10px 12px; line-height: 1.7;
