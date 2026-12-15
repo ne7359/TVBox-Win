@@ -1417,12 +1417,16 @@ let hideTimer = 0;
 function pokeUI() {
   $('#ctrls').classList.remove('away');
   document.body.classList.add('ui-visible');   // 网页全屏/全屏时顶部条随之显示
+  window.tvboxNative?.setTitleBarOverlayVisible?.(true);
   stage.classList.remove('hide-cursor');
   clearTimeout(hideTimer);
   if (!playerUiHideMs) return;   // 0 = 永不自动隐藏
   hideTimer = setTimeout(() => {
     if (dragging || $$('.ctx-menu:not(.hidden)').length > 0) return;
     document.body.classList.remove('ui-visible');   // 顶部条静止后必隐藏（含暂停时）
+    if (document.documentElement.classList.contains('is-webfs') || document.fullscreenElement) {
+      window.tvboxNative?.setTitleBarOverlayVisible?.(false);   // 右上角窗口按钮一并隐藏
+    }
     if (!video.paused) {
       $('#ctrls').classList.add('away');
       stage.classList.add('hide-cursor');

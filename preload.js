@@ -14,6 +14,7 @@ contextBridge.exposeInMainWorld('tvboxNative', {
   setFlag: (key, value) => ipcRenderer.invoke('app:set-flag', { key, value }),
   setDecodeMode: (mode) => ipcRenderer.invoke('app:set-decode-mode', mode),
   setTitleBarTheme: (mode) => ipcRenderer.invoke('app:set-titlebar-theme', mode),
+  setTitleBarOverlayVisible: (v) => ipcRenderer.invoke('app:titlebar-overlay-visible', v),
   readLog: () => ipcRenderer.invoke('app:read-log'),
   logDiagnostic: (entry) => ipcRenderer.invoke('app:log-diagnostic', entry),
   openPath: (which) => ipcRenderer.invoke('app:open-path', which),
