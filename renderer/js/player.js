@@ -158,7 +158,7 @@ const PLAYER_UI_TARGETS = {
   ctrlBar: ['#ctrls'], progress: ['#progressWrap'], play: ['#btnPlay'],
   prevNext: ['#btnPrev', '#btnNext'], volume: ['.vol-wrap'], time: ['#timeLabel'],
   danmu: ['#btnDanmu', '#btnDanmuMenu'], audio: ['#btnAudio'], subtitle: ['#btnSub'],
-  speed: ['#btnSpeed'], skip: ['#btnSkip'], pip: ['#btnPip'], shot: ['#btnShot'], rotate: ['#btnRotate'],
+  speed: ['#btnSpeed'], skip: ['#btnSkip'], decode: ['#btnDecode'], pip: ['#btnPip'], shot: ['#btnShot'], rotate: ['#btnRotate'],
   webFs: ['#btnWebFs'], fullscreen: ['#btnFs'],
   titlebar: ['#ptb'], pin: ['#btnPin'], info: ['#btnInfo'], panel: ['#btnPanel']
 };
@@ -877,8 +877,12 @@ function toggleMenu(id, renderFn) {
 }
 
 // ===================== 片头/片尾（按影片记忆，优先于全局设置） =====================
+let _skipCache = null;
 function workSkip() {
-  try { return store.readJSON('tvboxw_skip', {})[workHash(work)] || {}; } catch (e) { return {}; }
+  if (!_skipCache) {
+    try { _skipCache = store.readJSON('tvboxw_skip', {})[workHash(work)] || {}; } catch (e) { _skipCache = {}; }
+  }
+  return _skipCache;
 }
 function skipIntroSec() {
   const w = workSkip();
@@ -892,6 +896,7 @@ function saveWorkSkip(patch) {
   const all = store.readJSON('tvboxw_skip', {});
   const key = workHash(work);
   all[key] = { ...(all[key] || {}), ...patch };
+  _skipCache = all[key];
   store.writeJSON('tvboxw_skip', all);
 }
 function fmtSkip(sec) {
@@ -933,6 +938,7 @@ function renderSkipMenu() {
   menu.append(el('div', { class: 'cm-item', onclick: () => {
     const all = store.readJSON('tvboxw_skip', {});
     delete all[workHash(work)];
+    _skipCache = {};
     store.writeJSON('tvboxw_skip', all);
     showOsd('已清除本片设置'); renderSkipMenu();
   } }, '清除本片设置（用全局）'));
@@ -1286,6 +1292,42 @@ function applyRate(r) {
 }
 $('#btnSpeed').addEventListener('click', () => toggleMenu('#speedMenu', renderSpeedMenu));
 $('#btnSkip').addEventListener('click', () => toggleMenu('#skipMenu', renderSkipMenu));
+// ===================== 解码方式（自动/硬解/软解，切换需重启应用） =====================
+let decodeInfo = { decodeMode: 'auto', hwAccelOff: false };
+async function refreshDecodeBtn() {
+  try {
+    const info = await window.tvboxNative?.getAppInfo?.();
+    if (info) decodeInfo = info;
+  } catch (e) {}
+  $('#btnDecode').textContent = decodeInfo.hwAccelOff ? '软解' : '硬解';
+}
+function renderDecodeMenu() {
+  const menu = $('#decodeMenu');
+  menu.innerHTML = '';
+  menu.append(el('div', { class: 'cm-title' }, '解码方式'));
+  menu.append(el('div', { class: 'cm-note' },
+    `当前实际：${decodeInfo.hwAccelOff ? '软件解码（CPU）' : '硬件解码（GPU）'}。切换后应用自动重启，播放进度已保存。`));
+  const opts = [
+    ['auto', '自动（推荐）', '硬解优先，GPU 崩溃自动切软解'],
+    ['hw', '硬件解码', 'GPU 解码，省 CPU、支持高码率 4K'],
+    ['sw', '软件解码', 'CPU 解码，最稳，Server/老驱动推荐']
+  ];
+  for (const [mode, label, desc] of opts) {
+    menu.append(el('div', {
+      class: `cm-item ${decodeInfo.decodeMode === mode ? 'active' : ''}`,
+      onclick: async () => {
+        closeMenus();
+        if (decodeInfo.decodeMode === mode) return;
+        saveProgress();
+        showOsd('正在切换解码方式并重启…');
+        await window.tvboxNative?.setDecodeMode?.(mode);
+      }
+    }, el('span', { class: 'grow' }, label),
+       el('span', { class: 'muted', style: { fontSize: '11px' } }, desc)));
+  }
+}
+$('#btnDecode').addEventListener('click', () => toggleMenu('#decodeMenu', renderDecodeMenu));
+refreshDecodeBtn();
 S.rate = Number(store.readJSON('tvbox_player_rate', 1));
 if (!SPEEDS.includes(S.rate)) S.rate = 1;
 $('#btnSpeed').addEventListener('dblclick', () => applyRate(1));

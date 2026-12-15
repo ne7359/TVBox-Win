@@ -250,8 +250,8 @@ app.on('render-process-gone', (_e, wc, details) => {
 });
 app.on('child-process-gone', (_e, details) => {
   logLine(`[Crash] child-process gone: ${details.type} reason=${details.reason}`);
-  if (details.type === 'GPU' && details.reason === 'crashed' && !readFlags().disableHwAccel) {
-    writeFlags({ disableHwAccel: true });
+  if (details.type === 'GPU' && details.reason === 'crashed' && decodeMode === 'auto') {
+    writeFlags({ decodeMode: 'sw', disableHwAccel: true });
     logLine('[Crash] GPU 崩溃，已自动关闭硬件加速，下次启动生效');
     dialog.showMessageBox({
       type: 'warning', title: 'QTM影视',
@@ -482,9 +482,14 @@ function writeFlags(patch) {
 }
 
 // 硬件加速开关：GPU 进程崩溃后自动关闭（Server 系统/老驱动常见），托盘菜单可手动切换
-if (readFlags().disableHwAccel) {
+// 解码模式：auto=硬解优先、GPU 崩溃自动切软解；hw=强制硬解；sw=强制软解
+const decodeMode = ['hw', 'sw'].includes(readFlags().decodeMode)
+  ? readFlags().decodeMode
+  : (readFlags().disableHwAccel ? 'sw' : 'auto');
+const hwAccelOff = decodeMode === 'sw';
+if (hwAccelOff) {
   app.disableHardwareAcceleration();
-  try { logLine('[GPU] 硬件加速已关闭（appFlags.disableHwAccel）'); } catch (e) {}
+  try { logLine('[GPU] 软件解码（硬件加速已关闭）'); } catch (e) {}
 }
 
 // 默认：点 ✕ 最小化到托盘（引擎保持可用、下次打开秒开）；设置里可改回直接退出
@@ -518,8 +523,8 @@ function createTray() {
         shell.openPath(path.join(dataRoot(), 'logs'));
       } },
       { type: 'separator' },
-      { label: readFlags().disableHwAccel ? '开启硬件加速（需重启）' : '关闭硬件加速（需重启）', click: () => {
-        writeFlags({ disableHwAccel: !readFlags().disableHwAccel });
+      { label: hwAccelOff ? '切换为硬件解码（需重启）' : '切换为软件解码（需重启）', click: () => {
+        writeFlags({ decodeMode: hwAccelOff ? 'hw' : 'sw', disableHwAccel: !hwAccelOff });
         quitting = true; app.relaunch(); app.quit();
       } },
       { label: '退出', click: () => { quitting = true; app.quit(); } }
@@ -552,7 +557,7 @@ ipcMain.handle('app:info', () => ({
   baseUrl: BASE_URL(),
   dataDir: dataRoot(),
   loginItemEnabled: app.getLoginItemSettings().openAtLogin
-}));
+, decodeMode, hwAccelOff }));
 
 // ---------- 日志 / 数据目录（后台可视化） ----------
 ipcMain.handle('app:read-log', async () => {
@@ -602,6 +607,12 @@ ipcMain.handle('app:set-login-item', (_e, enable) => {
 });
 
 ipcMain.handle('app:set-flag', (_e, { key, value }) => writeFlags({ [key]: value }));
+ipcMain.handle('app:set-decode-mode', (_e, mode) => {
+  if (!['auto', 'hw', 'sw'].includes(mode)) return false;
+  writeFlags({ decodeMode: mode, disableHwAccel: mode === 'sw' });
+  quitting = true; app.relaunch(); app.quit();
+  return true;
+});
 ipcMain.handle('app:open-settings', (_e, anchor) => { createSettingsWindow(anchor); });
 ipcMain.handle('app:quit', () => { quitting = true; app.quit(); });
 

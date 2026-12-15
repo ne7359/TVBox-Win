@@ -13,7 +13,8 @@ const K = {
   DANMU: 'tvboxw_danmu',
   APPEARANCE: 'tvboxw_appearance',
   SRC_CACHE: 'tvboxw_src_cache',         // url → {sites,lives,stats,warnings,updatedAt}
-  LOCAL_CONFIGS: 'tvboxw_local_configs'  // local://<中文名>.json → 配置对象（本地文件导入）
+  LOCAL_CONFIGS: 'tvboxw_local_configs',  // local://<中文名>.json → 配置对象（本地文件导入）
+  SKIP: 'tvboxw_skip'  // 按影片记忆的片头/片尾秒数
 };
 
 const native = window.tvboxNative?.profile;
