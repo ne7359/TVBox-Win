@@ -218,7 +218,8 @@ app.whenReady().then(async()=>{
     await until(player,"document.body.dataset.skin==='"+skin+"'");
     assert.equal(await run(main,"document.body.dataset.skin"),skin);
     await run(main,"document.body.classList.remove('nav-hidden')");   // 左侧栏默认隐藏，先滑出再测可达性
-    await new Promise(r=>setTimeout(r,350));
+    await until(main,`(()=>{const n=document.querySelector('#navHome'),r=n.getBoundingClientRect();
+      return r.x>=0 && n.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));})()`);
     const view=await run(main,`(()=>{
       const bar=document.querySelector('.topbar'), nav=document.querySelector('#navHome'), rect=nav.getBoundingClientRect();
       return [bar.scrollWidth<=bar.clientWidth,nav.contains(document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2)),
