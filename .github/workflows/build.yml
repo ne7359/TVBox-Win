@@ -30,18 +30,12 @@ jobs:
       - name: Run tests
         run: npm test
 
-      # 普通推送/手动触发：只打包，产物在 Artifacts 下载
       - name: Build Windows installer and portable exe
         if: github.ref_type != 'tag'
-        # --publish never：CI 环境下 electron-builder 会因 publish 配置自动尝试发布，
-        # 普通构建没有 GH_TOKEN 会报错，必须显式关闭发布
         run: npx electron-builder --win nsis --x64 --publish never && node scripts/build-portable.js --publish never
         env:
-          # 未配置代码签名证书时不签名，避免 electron-builder 因证书缺失失败
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
 
-      # 推送 v* 标签（如 v1.6.7）：打包并发布到本仓库 Releases，
-      # 安装版的自动更新即从这里拉取（package.json 的 publish 已指向 ne7359/TVBox-Win）
       - name: Build and publish release
         if: github.ref_type == 'tag'
         run: npm run release
@@ -58,9 +52,18 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+      # ========== 新增：tag 时附加文件到 Release ==========
+      - name: Attach windows assets to GitHub Release
+        if: github.ref_type == 'tag'
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*.exe
+          append: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
   build-macos-arm64:
-    # macOS Apple Silicon（M 系列）构建；macos-14 运行器本身是 arm64
-    runs-on: macos-latest  # Apple Silicon (arm64); macos-14 label retired
+    runs-on: macos-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -77,7 +80,6 @@ jobs:
       - name: Run tests
         run: npm test
 
-      # 未签名构建：只打包不发布（mac 自动更新需要 Apple 签名+公证，暂不启用）
       - name: Build macOS dmg and zip (arm64)
         run: npm run dist:mac
         env:
@@ -92,3 +94,15 @@ jobs:
             dist/*.zip
           if-no-files-found: error
           retention-days: 30
+
+      # ========== 新增：tag 时附加 mac 产物到 Release ==========
+      - name: Attach mac assets to GitHub Release
+        if: github.ref_type == 'tag'
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/*.dmg
+            dist/*.zip
+          append: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
