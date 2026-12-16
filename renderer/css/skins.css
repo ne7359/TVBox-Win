@@ -118,7 +118,7 @@ body[data-skin="ocean"] .line-chips {gap:5px;}
 }
 body.ap-bg-light .side .sm-poster {box-shadow:var(--shadow-1);}
 
-/* 暮色影院的窄导航 */
+/* 暮色影院的窄导航 更改 首页推荐 左侧边栏下移40px */
 body[data-skin="cinema"] .sidebar {padding:64px 9px 14px;gap:10px;}
 body[data-skin="cinema"] .nav-item {flex-direction:column;align-items:center;gap:7px;text-align:center;padding:13px 0; font-size:12px;border-radius:13px;}
 body[data-skin="cinema"] .nav-item svg {width:21px;height:21px; flex-basis:21px;stroke-width:1.7;}
