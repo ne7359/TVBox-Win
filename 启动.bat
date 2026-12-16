@@ -38,6 +38,12 @@ if not exist "node_modules\electron\dist\electron.exe" (
   exit /b 1
 )
 
+call npm run build:native
+if errorlevel 1 (
+  echo [!] 原生播放器准备失败，请检查网络和 .NET Framework 编译器。
+  pause
+  exit /b 1
+)
 echo [i] 正在启动 TVBox Win ...
 start "" "%~dp0node_modules\electron\dist\electron.exe" "%~dp0."
 echo [i] 已启动。首次冷启动后端引擎约需 5~20 秒，窗口显示「服务正常」即可使用。

@@ -1,14 +1,19 @@
 {
   "name": "tvbox-win",
   "productName": "QTM影视",
-  "version": "1.7.4",
-  "description": "TVBox 影视聚合 Windows 桌面版（Electron 内嵌双引擎服务，独立 exe 单文件运行）",
+  "version": "1.8.0",
+  "description": "QTM影视：TVBox 影视聚合桌面版（Electron + libmpv 双内核 · 内部管道通信，独立 exe 单文件运行）",
   "main": "main/main.js",
   "author": "QTM影视",
   "license": "MIT",
   "scripts": {
+    "build:native": "node scripts/build-native.cjs",
+    "prestart": "npm run build:native",
+    "predist": "npm run build:native",
+    "prerelease": "npm run build:native",
+    "pretest:media": "npm run build:native",
     "start": "electron .",
-    "test": "node --test tests/*.test.cjs && node scripts/smoke.js",
+    "test": "node --test tests/*.test.cjs && node scripts/smoke.js && node scripts/smoke.js desktop",
     "test:smoke": "node scripts/smoke.js",
     "test:media": "node tests/media.cjs",
     "dist": "electron-builder --win nsis --x64 && node scripts/build-portable.js",
@@ -29,10 +34,13 @@
     "asarUnpack": [
       "backend/**",
       "lib/**",
-      "tools/**"
+      "tools/**",
+      "node_modules/@koromix/koffi-win32-x64/**"
     ],
     "files": [
       "main/**",
+      "native/*.cs",
+      "scripts/build-native.cjs",
       "renderer/**",
       "backend/**",
       "lib/**",
@@ -103,6 +111,7 @@
     }
   },
   "dependencies": {
-    "electron-updater": "^6.8.11"
+    "electron-updater": "^6.8.11",
+    "koffi": "3.5.0"
   }
 }
