@@ -2,10 +2,28 @@ name: Build TVBox Win
 
 on:
   workflow_dispatch:
+    inputs:
+      platform:
+        description: '选择要编译的平台'
+        type: choice
+        default: all
+        options:
+          - all
+          - windows
+          - macos-arm64
+          - macos-intel
+  push:
+    tags:
+      - 'v*'
+    branches: [main, master]
+  pull_request:
 
+permissions:
+  contents: write   # 打 v* 标签时发布 Release（自动更新源），普通构建不发布
 
 jobs:
   build-windows:
+    if: github.event_name != 'workflow_dispatch' || inputs.platform == 'all' || inputs.platform == 'windows'
     runs-on: windows-latest
     steps:
       - name: Checkout
@@ -57,6 +75,7 @@ jobs:
           retention-days: 30
 
   build-macos-arm64:
+    if: github.event_name != 'workflow_dispatch' || inputs.platform == 'all' || inputs.platform == 'macos-arm64'
     # macOS Apple Silicon（M 系列）构建；macos-14 运行器本身是 arm64
     runs-on: macos-latest  # Apple Silicon (arm64); macos-14 label retired
     steps:
@@ -85,6 +104,41 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: TVBox-Win-macos-arm64
+          path: |
+            dist/*.dmg
+            dist/*.zip
+          if-no-files-found: error
+          retention-days: 30
+
+  build-macos-intel:
+    if: github.event_name != 'workflow_dispatch' || inputs.platform == 'all' || inputs.platform == 'macos-intel'
+    # macOS Intel（x64）构建；macos-15-intel 是 GitHub 现行 Intel 运行器
+    runs-on: macos-15-intel
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run tests
+        run: npm test
+
+      - name: Build macOS dmg and zip (Intel x64)
+        run: npm run dist:mac:intel
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: TVBox-Win-macos-intel
           path: |
             dist/*.dmg
             dist/*.zip
