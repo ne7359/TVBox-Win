@@ -119,8 +119,7 @@ body[data-skin="ocean"] .line-chips {gap:5px;}
 body.ap-bg-light .side .sm-poster {box-shadow:var(--shadow-1);}
 
 /* 暮色影院的窄导航 */
-/* body[data-skin="cinema"] .sidebar {padding:14px 9px;gap:10px;} */
-body[data-skin="cinema"] .sidebar {padding:44px 9px 14px;gap:10px;}
+body[data-skin="cinema"] .sidebar {padding:64px 9px 14px;gap:10px;}
 body[data-skin="cinema"] .nav-item {flex-direction:column;align-items:center;gap:7px;text-align:center;padding:13px 0; font-size:12px;border-radius:13px;}
 body[data-skin="cinema"] .nav-item svg {width:21px;height:21px; flex-basis:21px;stroke-width:1.7;}
 body[data-skin="cinema"] .nav-item.active::before {display:none;}
@@ -134,7 +133,7 @@ body[data-skin="cinema"] .cate-bar .chip.active {font-size:17px;}
 body[data-skin="cinema"] .s-tab {border-radius:10px;}
 
 /* 松间画报的书页边栏 */
-body[data-skin="journal"] .sidebar {padding:22px 12px;gap:8px;}
+body[data-skin="journal"] .sidebar {padding:52px 12px 22px;gap:8px;}
 body[data-skin="journal"] .nav-item {padding:13px 11px;letter-spacing:.5px;gap:8px;white-space:nowrap;}
 body[data-skin="journal"] .nav-item.active {background:var(--accent);color:var(--on-accent);}
 body[data-skin="journal"] .nav-item.active::before {display:none;}
