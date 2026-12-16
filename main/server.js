@@ -1,6 +1,5 @@
 /**
  * TVBox Win — 内嵌网关与流媒体中继（零 npm 依赖）
- * 端口默认 8990（避开原 TVBox_Web 的 8999，可并存）
  *
  * 路由总览：
  *   /api/stream            流代理（Range / 302 跟随 / M3U8 重写 / audio_track 音轨二进制改写）
@@ -12,7 +11,7 @@
  *   /api/subtitle/share    网盘分享内置字幕直读（枚举分享→转存→下载直链）
  *   /api/fetch_source      外部订阅/字幕文本抓取
  *   /api/ext/*             外部 TVBox 源引擎（CMS / AppYs / drpy-js / lives / 内置站点别名）
- *   /api/*                 其余剥离 /api 前缀反代后端引擎（9989）
+ *   /api/*                 其余剥离 /api 前缀通过命名管道转交后端引擎
  *   /website、/settings    设置中心页面（/website 兼容旧路径）
  *   /website/api/* 等后端前缀  原样反代后端
  *   其余                   renderer 静态文件
@@ -20,10 +19,11 @@
 const http = require('http');
 const extEngine = require('../lib/ext-source-engine');
 const shareSub = require('../lib/share-subtitle');
-const { runtime, serverInfo, BACKEND_URL, PREFERRED_PORT, gatewayURL } = require('./gateway/runtime');
+const { runtime, BACKEND_URL, gatewayURL } = require('./gateway/runtime');
 const { isLocalRequest, json, validUrl } = require('./gateway/http');
 const { handleStreamProxy, handleFetchUrl } = require('./gateway/proxy');
 const { handleContinuousStream } = require('./gateway/continuous');
+const { remuxMkv } = require('./gateway/remux');
 const { handleMedia, audioComponent } = require('./gateway/media');
 const { handleTap, clearTaps } = require('./gateway/taps');
 const { clearStreams } = require('./gateway/stream-cache');
@@ -38,8 +38,6 @@ const BACKEND_PREFIXES = [
   '/health',
   '/website/api/',
   '/siteCookie',
-  '/danmu',
-  '/danmusearch',
   '/imageProxy',
   '/proxy/',
   '/spider/'
@@ -51,10 +49,9 @@ function forwardToBackend(req, res, targetPath) {
   const destPath = targetPath || reqUrl.pathname;
   const backendTarget = `${BACKEND_URL}${destPath}${reqUrl.search}`;
 
-  const proxyReq = http.request(backendTarget, {
+  const proxyReq = require('../lib/transport').request(backendTarget, {
     method: req.method,
-    // 保留原始 Host：后端会用它生成 imageProxy 等绝对地址，
-    // 保证局域网设备拿到的 URL 指向网关端口而非内部 9989
+    // 传输层将 Host 归一为引擎内部主机名，供 imageProxy 等生成地址。
     headers: { ...req.headers }
   }, (proxyRes) => {
     const resHeaders = {
@@ -113,6 +110,13 @@ function handleRequest(req, res) {
     if (req.method === 'POST') audioComponent.ensure(true);
     res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
     return res.end(JSON.stringify(audioComponent.status));
+  }
+  if (pathname === '/api/stream/remux') {
+    if (req.method !== 'GET' || !isLocalRequest(req)) return json(res, 403, { error: 'Forbidden' });
+    return remuxMkv(res, searchParams.get('url'), searchParams, audioComponent).catch(() => {
+      if (!res.headersSent) json(res, 502, { error: '本地解码启动失败' });
+      else res.destroy();
+    });
   }
   if (pathname === '/api/stream/cache-info') return json(res, 200, prefetch.cacheInfo());
   if (prefetchRoutes.has(pathname)) return prefetch.handlePrefetch(req, res, pathname, searchParams);
@@ -202,53 +206,17 @@ function handleRequest(req, res) {
 }
 
 // ===================== 启停 =====================
-function startServer(opts = {}) {
-  runtime.dataRoot = opts?.dataRoot || runtime.dataRoot;
-  shareSub.init({ backendUrl: BACKEND_URL });   // 分享字幕直读：从后端凭据库取盘 Cookie
-  pruneRespCache().catch(() => {});   // 异步清扫：不再阻塞端口绑定前的主进程
-  // 常驻场景下缓存目录持续增长：每小时清一次（unref 不阻止退出）
-  return bindWithRetry(PREFERRED_PORT, 10).then(port => {
-    cacheSweep = setInterval(() => pruneRespCache().catch(() => {}), 3600e3).unref();
-    return port;
-  });
-}
-
-// 递归端口绑定：每个 server 实例都先挂 error 再 listen。
-// 修复两连坑：① 重试分支新建的 server 未挂 error 监听，二次占用即未捕获异常崩主进程；
-// ② 端口链走完仍未绑定成功时必须 reject，让 main.js 弹窗提示而不是永久无窗挂死。
-function bindWithRetry(port, attempts) {
-  return new Promise((resolve, reject) => {
-    const srv = http.createServer(handleRequest);
-    srv.once('error', (err) => {
-      try { srv.close(); } catch (e) {}
-      if (err.code === 'EADDRINUSE' && attempts > 0) {
-        const next = port + 1;
-        console.warn(`[Server] 端口 ${port} 被占用，尝试 ${next} ...`);
-        bindWithRetry(next, attempts - 1).then(resolve, reject);
-      } else if (err.code === 'EACCES' && port !== 0) {
-        // EACCES（权限拒绝）：Windows 的 winnat（Hyper-V/WSL 动态保留）会把
-        // 一整段端口（实测 8984-9083，重启后随机出现）标记为系统保留，落在
-        // 里面的端口连回环绑定都被拒——逐个 +1 重试只会在同一段里打转。改由
-        // 系统分配临时端口（保留段不会进入动态分配池，必然可用）
-        console.warn(`[Server] 端口 ${port} 被系统保留（${err.message}），改用系统分配端口 ...`);
-        bindWithRetry(0, 1).then(resolve, reject);
-      } else {
-        reject(new Error(`端口 ${port} 绑定失败（${err.message}）。可运行程序目录下的「停止.bat」清理残留进程，或设置环境变量 TVBOX_WIN_PORT 指定其他端口。`));
-      }
-    });
-    // 仅绑定本机回环：服务只供当前应用使用，不开放局域网访问（也免去防火墙弹窗）
-    srv.listen(port, '127.0.0.1', () => {
-      const bound = srv.address().port || port;   // 端口 0 = 系统分配：横幅与后续自连按实际端口
-      server = srv;
-      serverInfo.port = bound;
-      extEngine.init({ backendUrl: BACKEND_URL, gatewayUrl: gatewayURL() });
-      console.log('======================================================');
-      console.log(`🚀 TVBox Win 网关已启动: http://127.0.0.1:${bound}（仅本机）`);
-      console.log(`⚙️  后端引擎: ${BACKEND_URL}`);
-      console.log('======================================================');
-      resolve(bound);
-    });
-  });
+async function startServer(opts = {}) {
+  runtime.dataRoot = opts.dataRoot || runtime.dataRoot;
+  shareSub.init({ backendUrl: BACKEND_URL });
+  pruneRespCache().catch(() => {});
+  const transport = require('../lib/transport');
+  const srv = http.createServer(handleRequest);
+  srv.listen(transport.socketPath(transport.GATEWAY));
+  await require('node:events').once(srv, 'listening');
+  server = srv;
+  extEngine.init({ backendUrl: BACKEND_URL, gatewayUrl: gatewayURL() });
+  cacheSweep = setInterval(() => pruneRespCache().catch(() => {}), 3600e3).unref();
 }
 
 function stopServer() {
@@ -259,13 +227,9 @@ function stopServer() {
   runtime.streamBytes = 0;
   clearInterval(cacheSweep);
   if (server) {
-    try { server.close(); } catch (e) {}
+    try { server.close(); server.closeAllConnections(); } catch (e) {}
     server = null;
   }
 }
 
-function getServerInfo() {
-  return serverInfo;
-}
-
-module.exports = { startServer, stopServer, getServerInfo, get PORT() { return serverInfo.port; }, BACKEND_URL };
+module.exports = { startServer, stopServer, BACKEND_URL };

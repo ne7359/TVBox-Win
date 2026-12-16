@@ -10,7 +10,6 @@ const K = {
   SETTINGS: 'tvboxw_settings',
   HEALTH: 'tvboxw_health', TRACKS: 'tvboxw_tracks', FLAGS: 'tvboxw_appflags',
   RATE: 'tvbox_player_rate',
-  DANMU: 'tvboxw_danmu',
   APPEARANCE: 'tvboxw_appearance',
   SRC_CACHE: 'tvboxw_src_cache',         // url → {sites,lives,stats,warnings,updatedAt}
   LOCAL_CONFIGS: 'tvboxw_local_configs',  // local://<中文名>.json → 配置对象（本地文件导入）
@@ -259,6 +258,32 @@ export const sameWork = (a, b) => a.siteKey === b.siteKey && String(a.vodId) ===
 export const episodeKey = row => JSON.stringify([row.lineName ?? row.lineIndex, row.epId || row.epName || row.epIndex]);
 export const getHistory = () => readJSON(K.HISTORY, []);
 export function findHistory(work) { return getHistory().find(h => sameWork(h, work)); }
+
+// 只合并展示，不改写各站点用于选集、续播的原始进度。内置站和订阅站可能
+// 指向同一详情路径。跨站还要核对片名和海报，避免合并同名片或站内数字 ID。
+function historyGroupKey(h) {
+  const id = String(h.vodId);
+  if (h.vodName && h.vodPic && /^(?:https?:\/\/|\/)\S+/i.test(id)) {
+    return JSON.stringify(['detail', id, h.vodName, h.vodPic]);
+  }
+  return JSON.stringify(['site', h.sourceId || '', h.siteKey, id]);
+}
+export function getHistoryGroups() {
+  const groups = new Map();
+  for (const { episodes, ...current } of getHistory()) {
+    const key = historyGroupKey(current);
+    if (!groups.has(key)) groups.set(key, { key, records: [] });
+    groups.get(key).records.push(current, ...(episodes || []));
+  }
+  // 多窗口可单独更新旧集进度，不能假定数组第一项一定是最后观看的一集。
+  const recentFirst = (a, b) => (b.updatedAt || 0) - (a.updatedAt || 0);
+  for (const { records } of groups.values()) records.sort(recentFirst);
+  return [...groups.values()].sort((a, b) => recentFirst(a.records[0], b.records[0]));
+}
+export function removeHistoryGroup(key) {
+  return change(K.HISTORY, [], list => list.filter(h => historyGroupKey(h) !== key));
+}
+
 export function savePlayHistory(entry) {
   if (!entry?.siteKey || entry.vodId == null) return false;
   return change(K.HISTORY, [], list => {
@@ -288,9 +313,12 @@ export function updateHistoryProgress(work, currentTime, duration) {
   });
 }
 export function removeHistoryItem(item) {
+  const key = episodeKey(item);
   return change(K.HISTORY, [], list => list.flatMap(h => {
     if (!sameWork(h, item)) return [h];
-    const kept = [h, ...(h.episodes || [])].filter(ep => episodeKey(ep) !== episodeKey(item));
+    // 旧记录可能缺少订阅标识。删除必须精确匹配选中的记录，不能沿用续播的宽松匹配。
+    const kept = [h, ...(h.episodes || [])].filter(ep =>
+      (ep.sourceId || '') !== (item.sourceId || '') || episodeKey(ep) !== key);
     return kept.length ? [{ ...kept[0], episodes: kept.slice(1) }] : [];
   }));
 }
@@ -326,9 +354,10 @@ export function clearSearchHistory() { writeJSON(K.SEARCH_HISTORY, []); }
 
 // ---------- 应用设置 ----------
 const DEFAULT_SETTINGS = {
-  danmuDefaultOn: true,
   autoNext: true,
-  cacheMode: 'balanced', autoNextMode: 'line', skipIntro: 0, skipOutro: 0, seekStep: 5,
+  videoDecoder:'auto', mpvCacheMiB:0,
+  cacheMode: 'balanced', baiduSeek: 'fast', dragPrefetch: true, autoNextMode: 'line', skipIntro: 0, skipOutro: 0, seekStep: 5,
+  onlineChinese: true,
   pausePrebuffer: true,       // 暂停时后台预缓冲（HLS 调大缓冲上限 / 直连网关预取）
   pausePrebufferMinutes: 3,   // 预缓冲时长（分钟）：暂停期间向前囤的量
   sourceAutoUpdateHours: 12,  // 源配置自动更新间隔（0=关闭）

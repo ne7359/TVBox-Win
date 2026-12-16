@@ -1,7 +1,8 @@
 'use strict';
 
 const net = require('net');
-const { BACKEND_PORT, runtime, CONT_DEBUG, contDbg } = require('./runtime');
+const {socketPath} = require('../../lib/transport');
+const { BACKEND_URL, runtime, CONT_DEBUG, contDbg } = require('./runtime');
 const { subtitleTapFor } = require('./taps');
 const { createAudioHeader, swapHeader } = require('./audio-header');
 const { createChunkDecoder } = require('./chunk-decoder');
@@ -17,7 +18,7 @@ const MAX_HEAD = 64 * 1024;
 
 // Chromium 会用开区间或超长闭区间探测媒体。限制单段大小，不改变小范围精确读。
 // 先稳定读完两个相邻小段才放大；拖动、慢段、取消或断流都会退回探测档。
-function planRange(header, entry) {
+function planRange(header, entry, player) {
   const m = /^bytes=(\d+)-(\d*)$/i.exec(String(header || ''));
   if (!m) return { header, start: null, streaming: false };
   const start = Number(m[1]);
@@ -25,7 +26,9 @@ function planRange(header, entry) {
   if (!Number.isSafeInteger(start) || (end != null && (!Number.isSafeInteger(end) || start > end))) {
     return { header, start: null, streaming: false };
   }
-  const streaming = end == null || end - start + 1 > RANGE_REWRITE_MIN;
+  // Chromium 临近片尾常会带上准确的文件末尾。不能在剩余长度跌到 64 MiB
+  // 以下时突然改为一次读完整段。内部字幕、元数据与 FFmpeg 保留精确读取。
+  const streaming = end == null || end - start + 1 > (player ? SEQUENTIAL_SIZE : RANGE_REWRITE_MIN);
   if (!streaming) return { header, start, end, streaming };
   const previous = entry?.sequence;
   const streak = previous && previous.next === start && Date.now() - previous.at < 5000 ? previous.streak : 0;
@@ -34,14 +37,16 @@ function planRange(header, entry) {
   return { start, end: bound, streaming, streak, header: bound >= start ? 'bytes=' + start + '-' + bound : header };
 }
 
-function serveCached(res, entry, range, audioTrack) {
+function serveCached(res, entry, range, audioTrack, allowPrefix=false) {
   if (!entry || range.start == null) return false;
   const { start, end, streaming } = range;
-  const target = streaming ? start : Math.min(end, entry.total ? entry.total - 1 : Infinity);
+  // 连续流可从缓存先交付首段，再精确补尾。普通闭区间请求仍需完整命中。
+  const target = streaming ? start : Math.min(end, entry.total ? entry.total - 1 : Infinity,
+    allowPrefix ? start + 64*1024 - 1 : Infinity);
   let run;
   for (const candidate of entry.runs) {
     const tail = candidate.start + candidate.filled;
-    if (candidate.start > start || tail <= target) continue;
+    if (!candidate.done || candidate.start > start || tail <= target) continue;
     if (!run || tail > run.start + run.filled) run = candidate;
   }
   if (!run) return false;
@@ -49,14 +54,16 @@ function serveCached(res, entry, range, audioTrack) {
   if (last < start) return false;
   // 单字节长度探测或过短的缓存片段不适合作为播放器文件头。
   if (streaming && !start && last + 1 < Math.min(entry.total || Infinity, 256 * 1024)) return false;
-  // 填充中的段不能复用旧快照，避免响应实际长度小于 Content-Length。
-  const bytes = run.done ? run.buf : Buffer.concat(run.parts, run.filled);
+  // 未收完整的段可能在补流时发现文件变化，不能提前交给其他消费者。
+  const bytes = run.buf;
   res.writeHead(206, {
     'Content-Type': entry.contentType || 'video/mp4',
     'Content-Range': 'bytes ' + start + '-' + last + '/' + (entry.total || '*'),
     'Content-Length': String(last - start + 1),
     'Accept-Ranges': 'bytes',
     'X-Tvbox-Cache': 'hit',
+    ...(entry.etag ? { ETag: entry.etag } : {}),
+    ...(entry.modified ? { 'Last-Modified': entry.modified } : {}),
     'Access-Control-Allow-Origin': '*'
   });
   res.end(swapHeader(bytes.subarray(start - run.start, last + 1 - run.start), audioTrack));
@@ -110,11 +117,11 @@ function parseHead(head, range) {
 }
 
 function rawBackendStream(res, opts) {
-  const { method = 'GET', pathWithQuery, srcHeaders = {}, port = BACKEND_PORT, tag = 'bs',
+  const { method = 'GET', pathWithQuery, srcHeaders = {}, tag = 'bs',
     srcUrl = '', audioTrack = null, playback, stats = runtime.streamStats, headTimeoutMs = 45000, retryDelayMs = 500 } = opts;
   let entry = pushStreamCache.get(pathWithQuery);
-  const range = planRange(srcHeaders.range, entry);
-  if (method === 'GET' && serveCached(res, entry, range, audioTrack)) {
+  const range = planRange(srcHeaders.range, entry, playback && !opts.pipelined);
+  if (method === 'GET' && serveCached(res, entry, range, audioTrack,opts.pipelined)) {
     stats.record(playback, 'cacheHit');
     return;
   }
@@ -123,6 +130,9 @@ function rawBackendStream(res, opts) {
   let socket, headTimer, retryTimer, bodyTimer, response, run, decodeChunked;
   let done = false, detached = false, paused = false, retried = false;
   let received = 0, lastData = 0, resumed = false;
+  let firstByteMs, maxGapMs = 0;
+  const bodyTimeoutMs = opts.bodyTimeoutMs ?? 30000;
+  const sessionRead = !!playback && (range.streaming || opts.pipelined);
 
   function finish(reason = '') {
     if (done) return;
@@ -132,8 +142,9 @@ function rawBackendStream(res, opts) {
     const short = method !== 'HEAD' && response?.length != null && received !== response.length;
     // 206 中途断开：同一响应内仅补一次缺口，已送出的前缀不能重发。
     // 客户端取消、畸形响应、无范围支持的 200 都不能这样补。
-    if (short && run && !resumed && received > 0 && !detached && !res.destroyed && !res.writableEnded &&
-        ['', 'proxy error', 'proxy closed', 'incomplete chunk'].includes(reason)) {
+    const interrupted = received > 0 && ['', 'proxy error', 'proxy closed', 'incomplete chunk'].includes(reason);
+    const stalled = sessionRead && !retried && reason === 'body timeout';
+    if (!opts.preview && short && run && !resumed && !detached && !res.destroyed && !res.writableEnded && (interrupted || stalled)) {
       resumed = true;
       const previous = socket;
       socket = null;
@@ -142,7 +153,16 @@ function rawBackendStream(res, opts) {
       return;
     }
     done = true;
-    socket?.destroy();
+    if (!reason && !short && socket && !socket.destroyed && !socket.readableEnded) {
+      // 旧引擎在写完最后一个分块后会稍迟才结束响应。先交付下游，让对端正常收尾。
+      // 不复用该连接。超时或多发数据时仍要回收，避免悬挂连接。
+      const tail = socket;
+      const guard = setTimeout(() => tail.destroy(), 1000);
+      guard.unref();
+      tail.once('close', () => clearTimeout(guard));
+      tail.once('data', () => tail.destroy());
+      tail.resume();
+    } else socket?.destroy();
     let outcome = resumed ? 'recovered' : 'completed';
     if (reason === 'client closed') outcome = response ? 'clientClosed' : 'cancelBeforeHead';
     else if (reason === 'header timeout') outcome = 'headerTimeout';
@@ -151,12 +171,21 @@ function rawBackendStream(res, opts) {
     else if (short) outcome = 'shortRead';
     else if (reason || response?.code >= 400) outcome = 'upstreamError';
     else if (detached) outcome = 'detachedComplete';
-    stats.record(playback, outcome, received, short ? response.length : 0);
+    const elapsedMs = Date.now() - startedAt;
+    stats.record(playback, outcome, received, short ? response.length : 0, {
+      elapsedMs, firstByteMs, maxGapMs,
+      cdnHeadMs:Number(response?.headers['x-tvbox-range-ms']),
+      reused:response?.headers['x-tvbox-reused']==='1',
+      pipelined: opts.pipelined, retried, resumed
+    });
     if (CONT_DEBUG) contDbg('[' + tag + '] ' + (reason || (short ? 'short' : 'end')) + ' bytes=' + received + ' detached=' + detached);
     if (run) {
       if (run.filled && !short && !reason) {
         finalizeRun(run);
-        if (range.streaming && !detached && !resumed && Date.now() - startedAt < 2000) {
+        if (range.streaming && !detached && !resumed && playback && response.total) {
+          entry.lastRead = { playback, next: range.start + received, at: Date.now(), elapsedMs };
+        }
+        if (range.streaming && !detached && !resumed && elapsedMs < 2000) {
           entry.sequence = { next: range.start + received, at: Date.now(), streak: range.streak + 1 };
         }
       } else {
@@ -180,7 +209,7 @@ function rawBackendStream(res, opts) {
   function detach() {
     if (done || detached) return;
     // 仅收尾已经核实且有界的媒体段。忽略 Range 的 200 全量响应不能后台读完整部片。
-    if (!socket || !run || run.done || run.bound > SEQUENTIAL_SIZE) return finish('client closed');
+    if (opts.preview || opts.cancelOnClose || (entry?.directRange && range.start>=PROBE_SIZE && srcHeaders['x-tvbox-baidu-range']==='1') || !socket || !run || run.done || run.bound > SEQUENTIAL_SIZE) return finish('client closed');
     detached = true;
     paused = false;
     lastData = Date.now();
@@ -197,6 +226,7 @@ function rawBackendStream(res, opts) {
 
   function writeBody(data) {
     if (done || !data.length) return;
+    if (firstByteMs == null) firstByteMs = Date.now() - startedAt;
     if (response.length != null && received + data.length > response.length) throw Error('excess response body');
     const offset = response.start + received;
     received += data.length;
@@ -233,9 +263,16 @@ function rawBackendStream(res, opts) {
     }
     if (CONT_DEBUG) contDbg('[' + tag + '] ' + code + ' length=' + length + ' chunked=' + chunked);
     if (!resumed && method === 'GET' && code === 206 && range.start != null && length > 0) {
-      if (total && entry?.total && total !== entry.total) pushStreamCache.delete(pathWithQuery);
+      if ((total && entry?.total && total !== entry.total) ||
+          (entry?.etag && headers.etag && entry.etag !== headers.etag) ||
+          (entry?.modified && headers['last-modified'] && entry.modified !== headers['last-modified'])) {
+        pushStreamCache.delete(pathWithQuery);
+      }
       entry = streamCacheEntry(pushStreamCache, pathWithQuery);
       if (total) entry.total = total;
+      if (headers['x-tvbox-range-ms']!=null && srcHeaders['x-tvbox-baidu-range']==='1') entry.directRange=true;
+      if (headers.etag) entry.etag = headers.etag;
+      if (headers['last-modified']) entry.modified = headers['last-modified'];
       if (headers['content-type']) entry.contentType = headers['content-type'];
       if (range.streaming) entry.sequence = null;
       run = { start: range.start, parts: [], filled: 0, bound: length, done: false, buf: null };
@@ -246,8 +283,12 @@ function rawBackendStream(res, opts) {
     if (method === 'HEAD' || code === 204 || code === 304 || length === 0) return finish();
     lastData = Date.now();
     bodyTimer = setInterval(() => {
-      if (!paused && Date.now() - lastData > 30000) finish('body timeout');
-    }, 5000);
+      const idle = Date.now() - lastData;
+      if (!paused && idle >= bodyTimeoutMs) {
+        maxGapMs = Math.max(maxGapMs, idle);
+        finish('body timeout');
+      }
+    }, Math.max(10, Math.min(1000, Math.round(bodyTimeoutMs / 4))));
     bodyTimer.unref();
   }
 
@@ -256,12 +297,12 @@ function rawBackendStream(res, opts) {
     let head = Buffer.alloc(0);
     const requested = resumed ? { start: response.start + received, end: response.start + response.length - 1 } : range;
     if (resumed) requested.header = 'bytes=' + requested.start + '-' + requested.end;
-    const active = socket = net.connect(port, '127.0.0.1');
+    const active = socket = net.connect(socketPath(BACKEND_URL));
     function interrupted(reason) {
       if (done || socket !== active) return;
       clearTimeout(headTimer);
       active.destroy();
-      if (!response && !retried && !res.destroyed) {
+      if (!opts.preview && !response && !retried && !res.destroyed) {
         retried = true;
         socket = null;
         retryTimer = setTimeout(attempt, retryDelayMs);
@@ -278,7 +319,7 @@ function rawBackendStream(res, opts) {
     });
     active.once('connect', () => {
       if (done || active !== socket) return;
-      const lines = [method + ' ' + pathWithQuery + ' HTTP/1.1', 'Host: 127.0.0.1:' + port, 'Connection: close'];
+      const lines = [method + ' ' + pathWithQuery + ' HTTP/1.1', 'Host: ' + new URL(BACKEND_URL).host, 'Connection: close'];
       for (const [key, value] of Object.entries(srcHeaders)) {
         if (value == null || ['range', 'connection', 'host', 'content-length', 'accept-encoding'].includes(key)) continue;
         lines.push(key + ': ' + (Array.isArray(value) ? value.join(', ') : value));
@@ -301,7 +342,9 @@ function rawBackendStream(res, opts) {
           head = null;
         }
         if (done || active !== socket || !data.length) return;
-        lastData = Date.now();
+        const now = Date.now();
+        if (received > 0 && !paused) maxGapMs = Math.max(maxGapMs, now - lastData);
+        lastData = now;
         if (decodeChunked) decodeChunked(data);
         else writeBody(data);
         if (!done && active === socket && response.length != null && received === response.length && !response.chunked) finish();

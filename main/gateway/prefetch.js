@@ -66,7 +66,7 @@ function prefetchProbeTotal(url, headersStr, cb) {
   let done = false;
   const finish = (total) => { if (!done) { done = true; cb(total); } };
   const proxyUrl = streamURL(url, headersStr);
-  const preq = http.get(proxyUrl, { headers: { range: 'bytes=0-0' }, agent: loopbackAgent, timeout: 15000 }, (pres) => {
+  const preq = require('../../lib/transport').get(proxyUrl, { headers: { range: 'bytes=0-0' }, agent: loopbackAgent, timeout: 15000 }, (pres) => {
     // 非 206（典型：上游不支持 Range 回 200 全量）→ 掐断（否则全文件白拉过回环）
     if (pres.statusCode !== 206) { try { pres.destroy(); } catch (e) {} return finish(0); }
     const m = /bytes\s+\d+-\d+\/(\d+)/i.exec(pres.headers['content-range'] || '');
@@ -95,7 +95,7 @@ function prefetchStep(job) {
   let expected = 0, response;
   let finished = false;
 
-  const req = http.get(proxyUrl, { headers: { range: `bytes=${start}-${end}` }, agent: loopbackAgent, timeout: 30000 }, (pres) => {
+  const req = require('../../lib/transport').get(proxyUrl, { headers: { range: `bytes=${start}-${end}` }, agent: loopbackAgent, timeout: 30000 }, (pres) => {
     if (job.stopped || jobs.get(job.owner) !== job) { try { pres.destroy(); } catch (e) {} return; }
     const cm = /^bytes\s+(\d+)-(\d+)\/(\d+|\*)$/i.exec(pres.headers['content-range'] || '');
     if (pres.statusCode !== 206 || !cm || Number(cm[1]) !== start || Number(cm[2]) > end || Number(cm[2]) < start) {

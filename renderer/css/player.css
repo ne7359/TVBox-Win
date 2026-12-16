@@ -20,6 +20,15 @@ body { background: var(--bg-1); }
 }
 .stage.hide-cursor { cursor: none; }
 
+.mpv-output {
+  position: absolute;
+  inset: 0;
+  width: 100%; height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+  transition: transform 0.3s;
+}
+#video.native-output { opacity: 0; }
 #video {
   width: 100%; height: 100%;
   display: block;
@@ -45,24 +54,6 @@ body { background: var(--bg-1); }
 /* 字幕菜单：内嵌轨常有多条（原盘带十几种语言），轨列表自身滚动，标题与「打开本地」等操作始终可见 */
 #subMenu { max-height: min(86vh, 720px); }
 .ctx-menu .cm-scroll { max-height: min(320px, 44vh); overflow-y: auto; overscroll-behavior: contain; }
-
-/* 弹幕层 */
-.danmu-layer {
-  position: absolute; inset: 0;
-  pointer-events: none;
-  overflow: hidden;
-  opacity: 1;
-  transition: opacity 0.2s;
-}
-.danmu-layer .danmu {
-  position: absolute;
-  white-space: nowrap;
-  font-weight: 600;
-  line-height: 1.25;
-  text-shadow: 0 0 3px rgba(0,0,0,.9), 0 1px 2px rgba(0,0,0,.8);
-  will-change: transform;
-  z-index: 3;
-}
 
 /* 中心盒子 */
 .center-box {
@@ -273,6 +264,7 @@ body { background: var(--bg-1); }
   color: var(--text-2);
   transition: background 60ms linear, color var(--dur-1);
 }
+button.cm-item { background: transparent; border: 0; width: 100%; text-align: left; }
 .cm-item:hover { background: var(--bg-3); color: var(--text-1); }
 .cm-item:active { background: var(--bg-4); }
 .cm-item.active { background: var(--accent-soft); color: var(--text-1); }

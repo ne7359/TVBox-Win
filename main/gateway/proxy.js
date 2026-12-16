@@ -3,9 +3,10 @@ const https = require('https');
 const { Transform } = require('stream');
 const { audioSelection, createAudioHeader } = require('./audio-header');
 const { rawBackendStream } = require('./backend-stream');
-const { serveDirectCacheRange } = require('./stream-cache');
+const { handleContinuousStream } = require('./continuous');
+const { serveDirectCacheRange, pushStreamCache } = require('./stream-cache');
 const { subtitleTapFor } = require('./taps');
-const { isBackendProxyStreamUrl, BACKEND_PORT, streamDebug, runtime } = require('./runtime');
+const { isBackendProxyStreamUrl, streamDebug, runtime } = require('./runtime');
 
 // 上游连接复用：HLS 一个视频几十段，每段省一次 TCP+TLS 握手（约 100-300ms/段）
 const upstreamAgents = {
@@ -13,6 +14,42 @@ const upstreamAgents = {
   https: new https.Agent({ keepAlive: true, maxSockets: 32, maxFreeSockets: 8 })
 };
 const UPSTREAM_TIMEOUT = 15000;   // 上游挂起兜底：超时让播放器快速走 fail 换线
+
+// 百度原画在弱网下常出现分段首字节很慢的情况。只在同一播放连续读且
+// 上一段偏慢时提前取一段，暂不对有并发限制的其他网盘放开。
+const PLAY_CHUNK = 2 * 1024 * 1024;
+function playbackWindow(req, res, key, playback) {
+  const entry = pushStreamCache.get(key);
+  const prior = entry?.lastRead;
+  if (!prior || prior.playback !== playback || req.method !== 'GET') return null;
+  const match = /^bytes=(\d+)-(\d*)$/i.exec(req.headers.range || '');
+  if (!match) return null;
+  const start = Number(match[1]);
+  const end = match[2] ? Number(match[2]) : Infinity;
+  // 头尾探测、定位后的首段、精确读取和已预取的数据沿用原始缓存路径。
+  if (!start || prior.next !== start || Date.now() - prior.at > 15000 || prior.elapsedMs < 1800 ||
+      end - start + 1 <= 2 * PLAY_CHUNK || entry.total - start <= PLAY_CHUNK ||
+      entry.cooldownUntil > Date.now() ||
+      entry.runs.some(run => run.start <= start && run.start + run.filled > start)) return null;
+  const last = Math.min(start + 8 * PLAY_CHUNK - 1, entry.total - 1, end);
+  const startedAt = Date.now();
+  const token = {};
+  entry.lastRead = token;
+  let failed = false;
+  const onFailure = () => {
+    failed = true;
+    entry.cooldownUntil = Date.now() + 60000;
+  };
+  res.once('finish', () => {
+    if (entry.lastRead !== token || failed || res.statusCode !== 206) return;
+    // 每轮至多并发两段，按本窗口的平均轮次耗时重新判断是否继续预读。
+    const rounds = Math.ceil((last - start + 1) / (2 * PLAY_CHUNK));
+    const at = Date.now();
+    entry.lastRead = { playback, next: last + 1, at, elapsedMs: (at - startedAt) / rounds };
+  });
+  return { playback, end: last, chunkSize: PLAY_CHUNK, total: entry.total,
+    etag: entry.etag, modified: entry.modified, onFailure };
+}
 
 // ===================== 流代理 =====================
 // cacheKey：暂停预取缓存键（原始目标 URL）。上游 302 后递归调用必须透传，
@@ -48,24 +85,35 @@ function handleStreamProxy(req, res, targetUrl, customHeadersStr, redirectDepth 
   // 改走原始 socket 转发（头清洗 + 206 补 CL + 超时重试）。
   if (isBackendProxyStreamUrl(targetUrl)) {
     streamDebug(`${reqTag} start raw-backend-stream range=${req.headers.range || '-'} host=${parsedUrl.hostname}`);
+    const params = new URL(req.url, 'http://localhost').searchParams;
+    const playback = params.get('playback');
+    const pathWithQuery = parsedUrl.pathname + parsedUrl.search;
+    const baidu = playback && /^\/spider\/[^/]+\/(?:\d+\/)?proxy\/baidu\//i.test(parsedUrl.pathname);
+    const native = !!playback && params.get('pipeline')==='1' && params.get('native')==='1';
+    const pipelined = native || (baidu && params.get('pipeline') === '1');
+    if (baidu && !pipelined) {
+      const plan = playbackWindow(req, res, pathWithQuery, playback);
+      if (plan) return handleContinuousStream(req, res, targetUrl, customHeadersStr, plan);
+    }
     return rawBackendStream(res, {
-      method: req.method,
-      pathWithQuery: parsedUrl.pathname + parsedUrl.search,
-      srcHeaders: { range: req.headers.range, 'user-agent': req.headers['user-agent'] },
-      port: BACKEND_PORT,   // 目标可能已经是网关回环地址，避免再进一次代理
+      method: req.method, pathWithQuery, playback, pipelined,
+      preview: native && params.get('preview')==='1',
+      cancelOnClose: native && params.get('seeknear')==='1',
+      // 原生连续流可能在收到部分 206 后长期停住。正文看门狗从最后一个
+      // 字节起算，触发后 rawBackendStream 只请求缺失后缀，不重发已播放内容。
+      ...((baidu || native) && rangeStart > 0 && pushStreamCache.get(pathWithQuery)?.total
+        ? { headTimeoutMs: native ? 10000 : 16000, bodyTimeoutMs: native ? 8000 : 16000, retryDelayMs: 200 }
+        : native ? { bodyTimeoutMs: 8000 } : {}),
+      srcHeaders: { range: req.headers.range, 'user-agent': req.headers['user-agent'],
+        ...(baidu && native ? {'x-tvbox-baidu-range':'1'} : {}) },
       tag: reqTag,
-      srcUrl: targetUrl, audioTrack,
-      playback: new URL(req.url, 'http://localhost').searchParams.get('playback')
+      srcUrl: targetUrl, audioTrack
     });
   }
-  // 本地后端推流地址（夸克等网盘原画多线程代理）：Chrome 播放器会「首发-
-  // 中止-跳尾取 moov」，前一会话收尾期间下一个请求可能排队——放宽超时并
-  // 允许超时重试一次，避免 demuxer 拿不到 moov 报 data source error
-  const isSelfBackendProxy = /^127\.0\.0\.1$/.test(parsedUrl.hostname) && /\/spider\/push\/proxy\//.test(parsedUrl.pathname);
-  const upstreamTimeout = isSelfBackendProxy ? 45000 : UPSTREAM_TIMEOUT;
-  streamDebug(`${reqTag} start range=${req.headers.range || '-'} self=${isSelfBackendProxy} to=${upstreamTimeout} host=${parsedUrl.hostname}`);
+  const upstreamTimeout = UPSTREAM_TIMEOUT;
+  streamDebug(`${reqTag} start range=${req.headers.range || '-'} to=${upstreamTimeout} host=${parsedUrl.hostname}`);
 
-  const makeAttempt = () => clientLib.request(targetUrl, {
+  const makeAttempt = () => require('../../lib/transport').request(targetUrl, {
     method: 'GET',
     agent: upstreamAgents[parsedUrl.protocol.replace(':', '')],
     timeout: upstreamTimeout,
@@ -158,6 +206,8 @@ function handleStreamProxy(req, res, targetUrl, customHeadersStr, redirectDepth 
       'Access-Control-Expose-Headers': 'Content-Length, Content-Range, Accept-Ranges'
     };
     if (contentTypeHeader) resHeaders['Content-Type'] = contentTypeHeader;
+    if (proxyRes.headers.etag) resHeaders.ETag = proxyRes.headers.etag;
+    if (proxyRes.headers['last-modified']) resHeaders['Last-Modified'] = proxyRes.headers['last-modified'];
     if (proxyRes.headers['content-length']) resHeaders['Content-Length'] = proxyRes.headers['content-length'];
     if (proxyRes.headers['content-range']) resHeaders['Content-Range'] = proxyRes.headers['content-range'];
     if (proxyRes.headers['accept-ranges']) resHeaders['Accept-Ranges'] = proxyRes.headers['accept-ranges'];
@@ -196,44 +246,14 @@ function handleStreamProxy(req, res, targetUrl, customHeadersStr, redirectDepth 
     proxyRes.pipe(res);
   });
 
-  let proxyReq = null;
-  let timedOutRetries = 0;
-  let retrying = false;   // 超时→destroy 会派生 socket error；重试期间 error 处理器不得写 502
-
-  const bindProxyEvents = () => {
-    proxyReq.on('error', (err) => {
-      streamDebug(`${reqTag} upstream error${retrying ? ' (retrying, suppressed)' : ''}: ${err.message}`);
-      if (retrying) return;   // 超时引发的挂断：重试已接管，不能提前 502
-      if (!res.headersSent) {
-        res.writeHead(502, { 'Content-Type': 'text/plain', 'Access-Control-Allow-Origin': '*' });
-        res.end(`Proxy Error: ${err.message}`);
-      }
-    });
-    proxyReq.on('timeout', () => {
-      streamDebug(`${reqTag} timeout (retry=${timedOutRetries})`);
-      retrying = true;
-      proxyReq.destroy();
-      // 本地后端推流：前一会话收尾导致排队时重试通常即成功
-      if (isSelfBackendProxy && !res.headersSent && timedOutRetries < 2) {
-        timedOutRetries++;
-        setTimeout(() => {
-          if (res.headersSent || res.writableEnded || res.destroyed) { retrying = false; return; }
-          proxyReq = makeAttempt();
-          retrying = false;
-          bindProxyEvents();
-          proxyReq.end();
-        }, 500);   // 半秒退避：给后端会话收尾时间
-        return;
-      }
-      retrying = false;
-      if (!res.headersSent) {
-        res.writeHead(502, { 'Content-Type': 'text/plain', 'Access-Control-Allow-Origin': '*' });
-        res.end('Proxy Error: upstream timeout');
-      }
-    });
-  };
-  proxyReq = makeAttempt();
-  bindProxyEvents();
+  const proxyReq=makeAttempt();
+  proxyReq.on('error', err=>{
+    streamDebug(reqTag+' upstream error: '+err.message);
+    if (res.headersSent) return res.destroy();
+    res.writeHead(502, { 'Content-Type':'text/plain','Access-Control-Allow-Origin':'*' });
+    res.end('Proxy Error: '+err.message);
+  });
+  proxyReq.on('timeout',()=>proxyReq.destroy(Error('upstream timeout')));
 
   const cleanup = () => { if (!proxyReq.destroyed) proxyReq.destroy(); streamDebug(`${reqTag} client-close`); };
   res.on('close', () => { if (!res.writableEnded) cleanup(); });

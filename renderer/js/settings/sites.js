@@ -85,7 +85,6 @@ async function refreshSettingsRows() {
     const s = await api('/status');
     const d = s.data || {};
     $('#swTranscode').classList.toggle('on', !!d.showTranscode);
-    $('#swAutoDanmaku').classList.toggle('on', !!d.autoDanmaku);
     $('#selProxyMode').value = d.proxyMode || 'legacy';
     // 网盘优先级
     const prio = (d.panPriority || 'quark,uc,baidu,pan115,pan123,pan189,new139,guangya,thunder,direct').split(',').filter(Boolean);
@@ -128,11 +127,6 @@ $('#swTranscode').addEventListener('click', async (e) => {
   const on = !e.currentTarget.classList.contains('on');
   e.currentTarget.classList.toggle('on', on);
   try { await api('/settings/transcode', 'PUT', { enabled: on }); } catch (err) { toast(`失败：${err.message}`, 'err'); e.currentTarget.classList.toggle('on'); }
-});
-$('#swAutoDanmaku').addEventListener('click', async (e) => {
-  const on = !e.currentTarget.classList.contains('on');
-  e.currentTarget.classList.toggle('on', on);
-  try { await api('/settings/auto-danmaku', 'PUT', { enabled: on }); } catch (err) { toast(`失败：${err.message}`, 'err'); e.currentTarget.classList.toggle('on'); }
 });
 $('#selProxyMode').addEventListener('change', async (e) => {
   try { await api('/settings/proxy-mode', 'PUT', { mode: e.target.value }); toast('代理模式已保存', 'ok'); }

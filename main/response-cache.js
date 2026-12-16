@@ -129,7 +129,7 @@ module.exports = function responseCache(BACKEND_URL, root) {
         return true;
       };
       let response;
-      const up = http.request(BACKEND_URL + backendPath + qs, { method: req.method, headers }, stream => {
+      const up = require('../lib/transport').request(BACKEND_URL + backendPath + qs, { method: req.method, headers }, stream => {
         response = stream;
         stream.on('error', () => { if (!res.writableEnded) res.destroy(); });
         if (res.destroyed) return stream.destroy();

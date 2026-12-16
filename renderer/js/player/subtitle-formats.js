@@ -82,3 +82,31 @@ export async function* subtitleEvents(body) {
     reader.releaseLock();
   }
 }
+
+// 在线结果只使用经当前播放器时长校验的会话缓存。旧版把自动机翻也写成了永久字幕。
+export function rememberedSubtitle(saved) {
+  if (!saved?.vtt || saved.source === 'online') return null;
+  if (!saved.source && /^在线\s*[·•]/.test(saved.name || '')) return null;
+  return saved;
+}
+
+// 外挂可能没有语言标签。自动加载前核实字幕正文，拒绝返回的网页、纯外语和越界时间轴。
+// 手动选择的本地文件、URL 和其他语言的轨道不受此限制。
+export function matchesChineseTrack(vtt, duration) {
+  const limit = duration + Math.min(60, Math.max(8, duration * 0.02));
+  let rows = 0, chinese = 0, last = 0;
+  for (const block of vtt.split(/\n\s*\n/)) {
+    const lines = block.split('\n');
+    const i = lines.findIndex(line => line.includes('-->'));
+    if (i < 0) continue;
+    const end = lines[i].match(/-->\s*(?:(\d+):)?(\d{2}):(\d{2})[.,](\d{1,3})/);
+    if (!end) continue;
+    last = Math.max(last, (Number(end[1]) || 0) * 3600 + Number(end[2]) * 60 + Number(end[3]) + Number('0.' + end[4]));
+    const body = lines.slice(i + 1).join('').replace(/<[^>]*>/g, '');
+    if (!/\p{L}/u.test(body)) continue;
+    rows++;
+    if (body.split('\n').some(line => /\p{Script=Han}/u.test(line) && !/[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(line))) chinese++;
+  }
+  return Number.isFinite(duration) && duration > 0 && rows > 0 && chinese >= rows * 0.65 &&
+    last > 0 && last <= limit && (duration < 300 || last >= duration * 0.7);
+}

@@ -8,16 +8,19 @@ function normTitle(s) {
   return String(s || '').toLowerCase().replace(/[\s\p{P}\p{S}]+/gu, '');
 }
 
-let builtinSitesCache = null;
+let builtinSitesCache = null, builtinAt = 0;
 async function getBuiltinSites() {
-  if (builtinSitesCache) return builtinSitesCache;
+  if (builtinSitesCache && Date.now() - builtinAt < 10 * 60e3) return builtinSitesCache;
   try {
     const data = await safeFetchJson('/api/config', null, 15000);
     const cfgRoot = data.video || data;
     const sites = (cfgRoot.sites || []).map(s => ({ ...s, _ok: true, __builtin: true }));
-    builtinSitesCache = sites;
-    return sites;
-  } catch (e) { return []; }
+    if (sites.length) {
+      builtinSitesCache = sites;
+      builtinAt = Date.now();
+    }
+    return builtinSitesCache || [];
+  } catch { return builtinSitesCache || []; }
 }
 
 export function initSearch({ state, currentSites, switchView, cards, openPlayerForVod }) {

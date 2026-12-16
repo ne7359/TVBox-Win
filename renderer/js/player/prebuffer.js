@@ -154,7 +154,7 @@ export function createPrebuffer({ video, S, instanceId, getHls, updateProgressUI
     clearTimeout(pb.pending);
     // 暂停紧接着关窗或拖动时，不要刚发出请求就取消。
     pb.pending = setTimeout(() => {
-      if (!S.canplayed || !video.paused || video.ended || video.seeking || S.skippedEnd || !pbEnabled()) return;
+      if (!S.canplayed || S.remuxActive || !video.paused || video.ended || video.seeking || S.skippedEnd || !pbEnabled()) return;
       if (!S.hlsMode) {
         if (!pb.task) pbDirectStart();
       } else if (getHls()) {

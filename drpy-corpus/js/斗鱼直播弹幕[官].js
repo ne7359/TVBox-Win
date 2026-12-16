@@ -3,16 +3,14 @@
   searchable: 2,
   filterable: 1,
   quickSearch: 0,
-  title: '斗鱼直播弹幕[官]',
+  title: '斗鱼直播[官]',
   lang: 'ds'
 })
 */
 
 const {getHtml} = $.require('./_lib.request.js');
-const {Client,getDmHtml} = require('../js/_lib.douyu.cjs');
-let room_id;
 var rule = {
-    title: '斗鱼直播弹幕[官]',
+    title: '斗鱼直播[官]',
     host: 'https://m.douyu.com',
     homeUrl: '/api/home/mix',//网站的首页链接,用于分类获取和推荐获取
     url: '/api/room/list?page=fypage&type=fyfilter',
@@ -45,22 +43,8 @@ var rule = {
     home_flag: '2-0-1.6',
     class_flag: '2-0-1.6',
     play_parse: true,
-    lazy: async function (flag, id, flags) {
-        let { input, hostname,getProxyUrl } = this;
-        connectWebSocket(hostname, room_id);
-        return { parse: 0, url: input, danmaku: 'web://' + getProxyUrl() + '&url=danmu.html' };
-    },
-    proxy_rule: async function () {
-        let { input, wsName } = this;
-        if (input) {
-            input = decodeURIComponent(input);
-            log(`${rule.title}代理播放:${input}`);
-            log(`[wsName] 专业弹幕代理:${wsName}`);
-            if (input.includes('danmu.html')) {
-                const danmuHTML = getDmHtml(wsName);
-                return [200, 'text/html', danmuHTML];
-            }
-        }
+    lazy: async function () {
+        return { parse: 0, url: this.input };
     },
     推荐: async function() {
         let {input} = this;
@@ -95,7 +79,6 @@ var rule = {
     },
     二级: async function(ids) {
         let {input} = this;
-        room_id = ids[0];
         let playform = ['PC','Mobile','CDN','Proxy']
         let pc_html = ''
         let mobile_html = ''
@@ -276,98 +259,3 @@ async function getMobileStream(roomId){
         log("尚未开播")
     }
 }
-
-
-// 定义一个全局变量来存储WebSocket连接
-let currentWs;
-
-function connectWebSocket(hostname, room_id) {
-    // 检查是否已经有WebSocket服务正在运行
-    if (currentWs) {
-        // 如果有，先关闭这个WebSocket服务
-        console.log("有正在运行的WebSocket服务.");
-        currentWs.close();
-        // 清除全局变量中的连接，表示没有WebSocket服务正在运行
-        currentWs = null;
-    }
-    
-    startServer(hostname);//启动弹幕服务
-    const client = new Client(room_id);
-    // 存储新的WebSocket连接到全局变量
-    currentWs = client;
-    
-    client.on('chatmsg', msg => {
-       // console.log(`[弹幕] ${msg.txt}`);
-        sendDanmuArray(hostname,`${msg.txt}`);
-        //`[${msg.nn}]: ${msg.txt}`
-    });
-    
-    client.on('close', () => {
-        console.log('连接已关闭');
-    });
-    // 启动连接
-    client.run();
-}
-
-
-let DMwss;
-let isServerStarted = false;
-
-function startServer(hostname) {
-    if (isServerStarted) {
-        return;
-    }
-    // fastify的server
-    let server = fServer;
-    DMwss = new WebSocketServer({ server });
-    // 监听客户端连接事件
-    DMwss.on('connection', (ws, request) => {
-        console.log(`Client connected at ${request.url}`);
-        // 检测心跳的定时器
-        const interval = setInterval(() => {
-            ws.ping(); // 发送 ping 消息
-        }, 5000);
-
-        // 接收客户端 pong 消息
-        ws.on('pong', () => {
-            // console.log('Heartbeat received');
-        });
-
-        // 接收消息
-        ws.on('message', (message) => {
-            console.log('Received message:', message);
-            ws.send('ok');
-        });
-
-        // 连接关闭时清理
-        ws.on('close', () => {
-            console.log('Client disconnected');
-            clearInterval(interval);
-            if (DMwss.clients.size === 0) {
-                console.log("关闭所有websocket");
-                currentWs.close();
-                currentWs = null;
-                DMwss.close();
-                isServerStarted = false;
-            }
-        });
-
-        // 连接出错时清理
-        ws.on('error', (err) => {
-            console.error('WebSocket error:', err);
-            clearInterval(interval);
-        });
-    });
-    isServerStarted = true;
-    console.log(`[DMwss] WebSocketServer is running on ${hostname}`);
-}
-
-function sendDanmuArray(hostname, danmu) {
-    DMwss.clients.forEach((client) => {
-        if (client.readyState === WebSocket.OPEN) {
-            client.send(danmu);
-        }
-    });
-}
-
-

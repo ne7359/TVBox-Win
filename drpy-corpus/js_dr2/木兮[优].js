@@ -249,23 +249,6 @@ var rule = {
     }),
     lazy: $js.toString(() => {
         let linesid = input.split('@')[1];
-        let purl1 = `${rule.host}/api/danmaku?filmId=${rule.filmid}&index=${rule.cid}&lineId=${linesid}`;
-        let timestamp1 = new Date().getTime().toString();
-        timestamp1 = gettime(timestamp1);
-        let sign1 = i4e(purl1, timestamp1, rule.session, rule.traceId);
-        let html1 = request(purl1, {
-            headers: {
-                'User-Agent': 'SYMX_ANDROID',
-                'Accept': 'application/json, text/plain, */*',
-                'x-platform': 'android',
-                'x-timestamp': timestamp1,
-                [rule.reportId]: sign1,
-                'referer': `${rule.host}/m/player?cid=${rule.cid}&film_id=${rule.filmid}&line_id=${linesid}`,
-                'cookie': rule.cookies
-            },
-            method: 'GET'
-        });
-
         let purl = `${rule.host}/api/line/play/parse?lineId=${linesid}`;
 
         let timestamp = new Date().getTime().toString();

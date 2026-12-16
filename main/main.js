@@ -2,12 +2,19 @@
  * TVBox Win — Electron 主进程入口
  * 职责：应用生命周期 / 主窗口·播放器窗口·设置窗口 / 托盘 / 单实例
  * 服务端（内嵌网关 + 后端引擎）由 ./server 与 ./backend-bridge 承担
- **/
+ */
 const { app, BrowserWindow, Tray, Menu, shell, ipcMain, nativeImage, dialog } = require('electron');
 const path = require('path');
 const fs = require('fs');
-const { gatewayURL: BASE_URL } = require('./gateway/runtime');
+const appProtocol = require('./protocol');
+appProtocol.register(require('electron').protocol);
+const BASE_URL = () => appProtocol.ORIGIN;
+// The desktop never inherits the loopback addresses used by integration tests.
+const legacyPort = Number(process.env.TVBOX_WIN_PORT);
+delete process.env.TVBOX_WIN_BACKEND_PORT;
+delete process.env.TVBOX_WIN_PORT;
 const updater = require('./updater');
+const { handleInstallerClose } = require('./installer-close');
 const { playbackLog, logPreview, redact } = require('./diagnostics');
 
 const APP_NAME = 'QTM影视';
@@ -198,11 +205,15 @@ function firstRunSetup() {
 }
 
 // ---------- 单实例 ----------
-const gotLock = app.requestSingleInstanceLock();
-if (!gotLock) {
+const stopDev = !app.isPackaged && process.argv.includes('--tvbox-quit');
+const gotLock = app.requestSingleInstanceLock({stopDev});
+if (!gotLock || stopDev) {
   app.quit();
 } else {
-  app.on('second-instance', () => showMainWindow('second-instance'));
+  app.on('second-instance', (_e,_args,_cwd,extra) => {
+    if (!app.isPackaged && extra?.stopDev) { quitting=true; app.quit(); return; }
+    showMainWindow('second-instance');
+  });
 }
 
 // ---------- 任务栏/通知身份（缺省时 Windows 通知可能显示为 electron.exe） ----------
@@ -224,7 +235,7 @@ const TITLEBAR_THEMES = {
   black: { color: '#0a0a0a', symbolColor: '#fafafa' },
   light: { color: '#fafafb', symbolColor: '#1d1d1f' }
 };
-ipcMain.handle('app:titlebar-overlay-visible', (e, visible) => {
+appProtocol.handleApp(ipcMain,'app:titlebar-overlay-visible', (e, visible) => {
   const win = BrowserWindow.fromWebContents(e.sender);
   if (!win || win.isDestroyed()) return;
   try {
@@ -233,7 +244,7 @@ ipcMain.handle('app:titlebar-overlay-visible', (e, visible) => {
       : { color: '#00000000', symbolColor: '#00000000', height: overlayTheme.height });
   } catch (err) {}
 });
-ipcMain.handle('app:set-titlebar-theme', (_e, mode) => {
+appProtocol.handleApp(ipcMain,'app:set-titlebar-theme', (_e, mode) => {
   const t = Object.hasOwn(TITLEBAR_THEMES, mode) ? TITLEBAR_THEMES[mode] : TITLEBAR_THEMES.cinema;
   for (const w of BrowserWindow.getAllWindows()) {
     try { w.setTitleBarOverlay({ ...t, height: overlayTheme.height }); } catch (err) {}
@@ -375,11 +386,17 @@ function createWindow(kind, title, url, bounds) {
     titleBarOverlay: overlayTheme
   }, kind));
   win.__kind = kind;
+  handleInstallerClose(win, () => {
+    if (quitting) return;
+    quitting = true;
+    updater.skipInstallOnQuit();
+    setImmediate(() => app.quit());
+  });
   lockZoom(win);
   trackWindowBounds(win, kind);
   win.webContents.setWindowOpenHandler(({ url }) => handleOpen(url));
   win.webContents.on('will-navigate', (event, target) => {
-    if (target.startsWith(BASE_URL() + '/')) return;
+    if (appProtocol.applicationPage(target)) return;
     event.preventDefault();
     openExternal(target);
   });
@@ -462,7 +479,7 @@ function openExternal(url) {
 function handleOpen(url) {
   try {
     const u = new URL(url, BASE_URL());
-    if (u.origin === BASE_URL() && u.pathname.startsWith('/player')) {
+    if (appProtocol.applicationPage(u) && (u.pathname==='/player'||u.pathname==='/player.html')) {
       createPlayerWindow(u.href);
       return { action: 'deny' };
     }
@@ -549,14 +566,13 @@ function createTray() {
 let profileStore;
 ipcMain.on('app:profile', (e, request) => {
   try {
-    const frame = e.senderFrame;
-    if (!frame || frame !== e.sender.mainFrame || new URL(frame.url).origin !== BASE_URL()) throw Error('非应用窗口');
+    if (!appProtocol.applicationFrame(e)) throw Error('非应用窗口');
     profileStore ||= require('./profile').profile(dataRoot());
     e.returnValue = profileStore(request);
   } catch (err) { e.returnValue = { error: err.message }; }
 });
 
-ipcMain.handle('app:info', () => ({
+appProtocol.handleApp(ipcMain,'app:info', () => ({
   name: APP_NAME,
   version: app.getVersion(),
   electron: process.versions.electron,
@@ -569,7 +585,7 @@ ipcMain.handle('app:info', () => ({
 , decodeMode, hwAccelOff }));
 
 // ---------- 日志 / 数据目录（后台可视化） ----------
-ipcMain.handle('app:read-log', async () => {
+appProtocol.handleApp(ipcMain,'app:read-log', async () => {
   async function tail(name) {
     let handle;
     try {
@@ -586,7 +602,7 @@ ipcMain.handle('app:read-log', async () => {
   return { main, backend, play };
 });
 
-ipcMain.handle('app:log-diagnostic', (_e, entry) => {
+appProtocol.handleApp(ipcMain,'app:log-diagnostic', (_e, entry) => {
   try {
     if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return false;
     const clean = playbackLog(entry, app.getVersion());
@@ -601,32 +617,32 @@ ipcMain.handle('app:log-diagnostic', (_e, entry) => {
   } catch (e) { return false; }
 });
 
-ipcMain.handle('app:open-path', (_e, which) => {
+appProtocol.handleApp(ipcMain,'app:open-path', (_e, which) => {
   const dir = which === 'logs' ? path.join(dataRoot(), 'logs') : dataRoot();
   try { fs.mkdirSync(dir, { recursive: true }); } catch (err) {}
   return shell.openPath(dir);
 });
 
-ipcMain.handle('app:open-external', (_e, url) => openExternal(url));
-ipcMain.handle('app:set-login-item', (_e, enable) => {
+appProtocol.handleApp(ipcMain,'app:open-external', (_e, url) => openExternal(url));
+appProtocol.handleApp(ipcMain,'app:set-login-item', (_e, enable) => {
   try {
     app.setLoginItemSettings({ openAtLogin: !!enable, path: process.execPath });
     return app.getLoginItemSettings().openAtLogin;
   } catch (err) { return false; }
 });
 
-ipcMain.handle('app:set-flag', (_e, { key, value }) => writeFlags({ [key]: value }));
-ipcMain.handle('app:set-decode-mode', (_e, mode) => {
+appProtocol.handleApp(ipcMain,'app:set-flag', (_e, { key, value }) => writeFlags({ [key]: value }));
+appProtocol.handleApp(ipcMain,'app:set-decode-mode', (_e, mode) => {
   if (!['auto', 'hw', 'sw'].includes(mode)) return false;
   writeFlags({ decodeMode: mode, disableHwAccel: mode === 'sw' });
   quitting = true; app.relaunch(); app.quit();
   return true;
 });
-ipcMain.handle('app:open-settings', (_e, anchor) => { createSettingsWindow(anchor); });
-ipcMain.handle('app:quit', () => { quitting = true; app.quit(); });
+appProtocol.handleApp(ipcMain,'app:open-settings', (_e, anchor) => { createSettingsWindow(anchor); });
+appProtocol.handleApp(ipcMain,'app:quit', () => { quitting = true; app.quit(); });
 
 // 播放器窗口：唤回 / 计数（主页按钮显隐）
-ipcMain.handle('app:focus-player', () => {
+appProtocol.handleApp(ipcMain,'app:focus-player', () => {
   const wins = playerWindows();
   for (const w of wins) {
     try {
@@ -637,8 +653,7 @@ ipcMain.handle('app:focus-player', () => {
   }
   return wins.length;
 });
-ipcMain.handle('app:cache', async(e, action) => {
-  if (!e.senderFrame || new URL(e.senderFrame.url).origin !== BASE_URL()) return;
+appProtocol.handleApp(ipcMain,'app:cache', async(e, action) => {
   const dir = path.join(dataRoot(), 'resp_cache');
   let bytes = 0;
   const names = await fs.promises.readdir(dir).catch(() => []);
@@ -652,34 +667,42 @@ ipcMain.handle('app:cache', async(e, action) => {
   }
   return { bytes };
 });
-ipcMain.handle('app:pin', e => {
+appProtocol.handleApp(ipcMain,'app:pin', e => {
   const win = BrowserWindow.fromWebContents(e.sender);
   if (!win || !playerWindows().includes(win)) return false;
   win.setAlwaysOnTop(!win.isAlwaysOnTop());
   return win.isAlwaysOnTop();
 });
-ipcMain.handle('app:player-count', () => playerWindows().length);
+appProtocol.handleApp(ipcMain,'app:player-count', () => playerWindows().length);
 
 // ---------- 生命周期 ----------
+let desktopStarted=false;
 app.whenReady().then(async () => {
-  if (!gotLock) return;   // 抢锁失败的实例：app.quit() 是异步的，这里必须守住，防止抢先起服务/窗口
+  if (!gotLock || stopDev) return;   // 抢锁失败的实例：app.quit() 是异步的，这里必须守住，防止抢先起服务/窗口
   firstRunSetup();
   logLine(`[Boot] TVBox Win 启动: gpu=${realGpu ? realGpu.vendor + ':' + realGpu.device : '默认'} packaged=${app.isPackaged} version=${app.getVersion()} userData=${app.getPath('userData')}`);
   const { startServer } = require('./server');
   const backendBridge = require('./backend-bridge');
   backendBridge.init({ dataRoot: dataRoot() });
   try {
-    await startServer({ dataRoot: dataRoot() });   // 端口绑定完成后再开窗口
+    await startServer({ dataRoot: dataRoot() });
+    appProtocol.install(session.defaultSession);
+    require('./mpv').init(ipcMain, app.getPath('temp'));
   } catch (e) {
     // 端口链全部被占用等致命启动错误：必须给出可见提示，否则双击无窗永久挂死
     dialog.showErrorBox('QTM影视 启动失败', `${e.message}`);
     app.quit();
     return;
   }
-  require('./downloads').initDownloads({ session: session.defaultSession, ipcMain, root: dataRoot(), baseURL: BASE_URL, downloadsDir: app.getPath('downloads') });
+  require('./downloads').initDownloads({ ipcMain, root: dataRoot(), downloadsDir: app.getPath('downloads') });
+  try {
+    await require('./legacy-storage').migrate({session:session.defaultSession,BrowserWindow,root:dataRoot(),
+      port:Number.isInteger(legacyPort) && legacyPort>0 && legacyPort<=65535 ? legacyPort : 8990});
+  } catch (e) { logLine('[Migrate] 旧版页面存储迁移失败 ' + e.message); }
   backendBridge.start();
 
   mainWindow = createMainWindow();
+  desktopStarted=true;
   createTray();
   updater.init({ getTray: () => tray, log: logLine });
 
@@ -692,10 +715,12 @@ app.whenReady().then(async () => {
 app.on('before-quit', () => { quitting = true; });
 
 app.on('window-all-closed', () => {
+  if (!desktopStarted) return;
   if (process.platform !== 'darwin') app.quit();
 });
 
 app.on('quit', () => {
+  require('./mpv').stopAll();
   try { require('./backend-bridge').stop(); } catch (e) {}
   try { require('./server').stopServer(); } catch (e) {}
 });

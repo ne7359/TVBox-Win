@@ -11,8 +11,8 @@ const path = require('path');
 const fs = require('fs');
 const { attachBackendLog } = require('./diagnostics');
 
-const BACKEND_PORT = Number(process.env.TVBOX_WIN_BACKEND_PORT) || 9989;
-const BACKEND_URL = `http://127.0.0.1:${BACKEND_PORT}`;
+const transport = require('../lib/transport');
+const BACKEND_URL = transport.ENGINE;
 
 const LOG_ROTATE_BYTES = 5 * 1024 * 1024;
 
@@ -34,7 +34,7 @@ function backendScript() {
   // dev：backend/index.js；打包：main 位于 app.asar 内，而 backend 以
   // ELECTRON_RUN_AS_NODE 纯 Node 子进程运行——读不了 asar 虚拟路径，
   // electron-builder 已将 backend/** 解包到 app.asar.unpacked，换算真实路径
-  return path.join(__dirname, '..', 'backend', 'index.js')
+  return path.join(__dirname, '..', 'backend', 'pipe.cjs')
     .replace(`${path.sep}app.asar${path.sep}`, `${path.sep}app.asar.unpacked${path.sep}`);
 }
 
@@ -226,7 +226,7 @@ function doSpawn() {
   const env = {
     ...process.env,
     ELECTRON_RUN_AS_NODE: '1',
-    PORT: String(BACKEND_PORT),
+    TVBOX_ENGINE_PIPE: transport.socketPath(transport.ENGINE),
     HOST: '127.0.0.1',
     NODE_PATH: dataDir
   };
@@ -250,12 +250,12 @@ function doSpawn() {
   const args = needPreload ? ['--require', preloadScript(), backendScript()] : [backendScript()];
   proc = childProcess.spawn(process.execPath, args, {
     cwd: dataDir,
-    stdio: ['ignore', 'pipe', 'pipe'],
+    stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
     env,
     windowsHide: true   // 防 GUI 父进程给控制台子进程分配可见窗口
   });
 
-  console.log(`[BackendBridge] backend spawned (#${startCount}) port=${BACKEND_PORT}`);
+  console.log(`[BackendBridge] backend spawned (#${startCount}) transport=pipe`);
 
   currentLog = attachBackendLog(proc, line => {
     const stream = ensureLogStream(dataDir);
@@ -322,4 +322,4 @@ function getProxyInfo(dataDir) {
   return val;
 }
 
-module.exports = { init, start, stop, getProxyInfo, BACKEND_URL, BACKEND_PORT };
+module.exports = { init, start, stop, getProxyInfo, BACKEND_URL };

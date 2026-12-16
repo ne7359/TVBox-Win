@@ -132,7 +132,6 @@ $('#localSrcFile').addEventListener('change', async (e) => {
 
 const switches = {
   swAutoNext: 'autoNext',
-  swDanmuOn: 'danmuDefaultOn',
   swPausePrebuffer: 'pausePrebuffer'
 };
 const readFlags = () => store.readJSON('tvboxw_appflags', {});
@@ -196,7 +195,7 @@ async function refreshStatus() {
     if (info) {
       lines.push(`应用版本：${info.name} v${info.version}`);
       lines.push(`Electron ${info.electron} · Chromium ${info.chrome} · Node ${info.node}`);
-      lines.push(`服务地址：${info.baseUrl}（仅本机）`);
+      lines.push(`内部通信：应用协议和 Windows 命名管道（无本地 TCP 监听）`);
       if (info.dataDir) {
         lines.push(`数据目录：${info.dataDir}`);
         lines.push('  ├ wexfnwconfig.json   配置库（网盘 Cookie / 站源开关 / 运行设置）');

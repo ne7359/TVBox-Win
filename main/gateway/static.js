@@ -69,7 +69,10 @@ function serveRenderer(req, res, pathname) {
     const file = path.join(RENDERER_DIR, path.normalize(pathname));
     if (insideRenderer(file)) return serveStatic(req, res, file);
   }
-  if (req.method === 'GET' && !pathname.includes('.')) return serveStatic(req, res, path.join(RENDERER_DIR, 'index.html'));
+  // 只有页面导航回退到首页。已移除的接口不能返回 200 和一整页 HTML。
+  if (req.method === 'GET' && !pathname.includes('.') && req.headers.accept?.includes('text/html')) {
+    return serveStatic(req, res, path.join(RENDERER_DIR, 'index.html'));
+  }
   res.writeHead(404, { 'Content-Type': 'text/plain' });
   res.end('Not Found');
 }

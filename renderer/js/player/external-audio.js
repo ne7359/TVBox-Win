@@ -9,7 +9,7 @@ import { isHlsUrl } from '../spider.js';
 // PCM 流自然结束时，视频距片尾不足此秒数才算「到片尾」（须大于 PCM 领先量）
 const EXT_AUDIO_END_SLACK = 12;
 const EXT_AUDIO_MAX_FAILS = 3;                 // 断流续拉次数上限
-const EXT_AUDIO_OK_BYTES = 48000 * 4 * 10;     // 本流已产出 10s 音频 = 中途断流，失败计数重新来
+const EXT_AUDIO_OK_BYTES = 48000 * 4 * 10;     // 至少 10 秒的音频实际完成排期才重置失败计数
 // 起流后这么久仍没有任何声音排期 → 判定本流挂住，重开（原画冷启动要等 ffmpeg 读
 // 头部+索引+定位三次串行请求，实测 27GB 文件首字节约 4s，慢网更久——阈值留足余量）
 const EXT_AUDIO_SILENT_MS = 30000;
@@ -63,8 +63,8 @@ export function createExternalAudio({ video, S, currentRawUrl, log = () => {}, n
       const myCtrl = ExtAudio.ctrl = new AbortController();
       const signal = myCtrl.signal;
       const current = () => ExtAudio.on && gen === ExtAudio.gen && !signal.aborted && ExtAudio.ctrl === myCtrl;
-      let streamBytes = 0;   // 本流已消费的 PCM 字节（推算 pts 及判定连续故障）
-      ExtAudio.streamAt = Date.now();   // 从请求发出开始计时，覆盖等不到响应头的情况
+      let streamBytes = 0, scheduledBytes = 0;   // 已读取的旧数据不等于已排期的声音
+      ExtAudio.lastPcmAt = ExtAudio.streamAt = Date.now();   // 从请求发出开始计时，覆盖等不到响应头的情况
       try {
         const index = Math.max(0, S.audioIdx || 0);
         const u = `/api/audio_pcm?track=${index}&rate=${video.playbackRate || 1}&url=${encodeURIComponent(raw)}&headers=${encodeURIComponent(JSON.stringify(S.curHeader))}&ss=${ss.toFixed(3)}`;
@@ -83,14 +83,12 @@ export function createExternalAudio({ video, S, currentRawUrl, log = () => {}, n
         // 起流时刻的画面/音频时钟快照：供「时钟走过一段再排期」的判定使用
         const v0 = video.currentTime || 0;
         const a0 = ctx ? ctx.currentTime : 0;
-        let carry = new Uint8Array(0);
         const BYTES_PER_SEC = 48000 * 4; // s16le 48k 立体声
-        const MIN_BYTES = 48000 * 4;   // 攒 1s 再调度，减少碎片 AudioBuffer
-        // 处理一批（≥1s）PCM：返回攒批余量；视频缓冲饥饿时让路并返回 false
-        const dispatch = async (all) => {
+        // 复用 250ms 的小缓冲，任意分包都只做一次拷贝，包括跨包的半个采样。
+        const batch = new Uint8Array(BYTES_PER_SEC / 4);
+        let filled = 0;
+        const dispatch = async usable => {
           if (!current()) return false;
-          const usable = all.length - (all.length % 4);
-          const rest = all.slice(usable);
           if (video.readyState < 3) {
             // 视频缓冲不足：主动断 PCM 让路，playing 后重开（当前视频位置续播）
             try { myCtrl.abort(); } catch (e) {}
@@ -112,35 +110,38 @@ export function createExternalAudio({ video, S, currentRawUrl, log = () => {}, n
           // 直到追上视频当前位置才开始调度（修复：漂移超限→重开流→更慢
           // 的死循环，实测原画冷启动 10-30s 必触发）
           const pts = ss + streamBytes / BYTES_PER_SEC;
-          const vnow = video.currentTime || 0;
+          const vnow = (video.currentTime || 0) - (Number(S.trackPrefs?.audioOffset) || 0);
           const stale = pts + usable / BYTES_PER_SEC < vnow - 0.15;
           streamBytes += usable;
-          if (streamBytes >= EXT_AUDIO_OK_BYTES) ExtAudio.fails = 0;
-          if (!stale) ExtAudio.feed(all, usable, pts);
-          return rest;
+          if (!stale) {
+            scheduledBytes += ExtAudio.feed(batch, usable, pts) || 0;
+            if (scheduledBytes >= EXT_AUDIO_OK_BYTES) ExtAudio.fails = 0;
+          }
+          return true;
         };
         while (current()) {
           const { done, value } = await reader.read();
           if (!current()) return;
           if (done) break;
-          if (carry.length + value.length < MIN_BYTES) {
-            const m = new Uint8Array(carry.length + value.length);
-            m.set(carry); m.set(value, carry.length); carry = m; continue;
+          ExtAudio.lastPcmAt = Date.now();
+          let offset = 0;
+          while (offset < value.length) {
+            const take = Math.min(value.length - offset, batch.length - filled);
+            batch.set(value.subarray(offset, offset + take), filled);
+            filled += take;
+            offset += take;
+            if (filled === batch.length) {
+              if (!await dispatch(filled)) return;
+              filled = 0;
+            }
           }
-          const all = new Uint8Array(carry.length + value.length);
-          all.set(carry); all.set(value, carry.length);
-          const rest = await dispatch(all);
-          if (rest === false) return;
-          carry = rest;
         }
-        // 流结束：攒批不足 1s 的尾巴也要出声——原实现直接丢弃，片尾最后不到
-        // 1 秒无声，排期提前量随之耗尽还会触发无谓的重开
-        if (carry.length >= 4) await dispatch(carry);
+        if (filled >= 4 && !await dispatch(filled - filled % 4)) return;
         if (!current()) return;
         if (ExtAudio.nearVideoEnd()) ExtAudio.eof = true;
-        else ExtAudio.retry('eof', streamBytes);
+        else ExtAudio.retry('eof', scheduledBytes);
       } catch (e) {
-        if (current()) ExtAudio.retry('network', streamBytes);
+        if (current()) ExtAudio.retry('network', scheduledBytes);
       }
     },
     // 网络异常与提前 EOF 共享重试上限。暂停、拖动和换集必须连同延时任务一起撤销。
@@ -158,6 +159,8 @@ export function createExternalAudio({ video, S, currentRawUrl, log = () => {}, n
       const ctrl = ExtAudio.ctrl;
       ExtAudio.retryTimer = setTimeout(() => {
         ExtAudio.retryTimer = 0;
+        // 网络抖动恢复后取消原本的缺音重开，不中断已重新排期的声音。
+        if (kind === 'underflow' && ExtAudio.nextStart > ExtAudio.ctx.currentTime + 0.05) return;
         if (ctrl === ExtAudio.ctrl && !ctrl.signal.aborted) ExtAudio.resync();
       }, 1500 * ExtAudio.fails);
     },
@@ -172,10 +175,11 @@ export function createExternalAudio({ video, S, currentRawUrl, log = () => {}, n
       if (n <= 0) return;
       const buf = ctx.createBuffer(2, n, 48000);
       const L = buf.getChannelData(0), R = buf.getChannelData(1);
-      for (let i = 0, o = from * 4; i < n; i++, o += 4) {
-        let l = all[o] | (all[o + 1] << 8); if (l & 0x8000) l -= 0x10000;
-        let r = all[o + 2] | (all[o + 3] << 8); if (r & 0x8000) r -= 0x10000;
-        L[i] = l / 32768; R[i] = r / 32768;
+      // Windows x64 为小端，交错双声道可以直接读取有符号 16 位采样。
+      const samples = new Int16Array(all.buffer, all.byteOffset, usable / 2);
+      for (let i = 0, j = from * 2; i < n; i++, j += 2) {
+        L[i] = samples[j] / 32768;
+        R[i] = samples[j + 1] / 32768;
       }
       const src = ctx.createBufferSource();
       src.buffer = buf;
@@ -206,6 +210,7 @@ export function createExternalAudio({ video, S, currentRawUrl, log = () => {}, n
       src.start(when);
       ExtAudio.srcs.push(src);
       src.onended = () => { const i = ExtAudio.srcs.indexOf(src); if (i >= 0) ExtAudio.srcs.splice(i, 1); };
+      return n * 4;
     },
     checkSync() {
       if (!ExtAudio.on || !ExtAudio.ctx || ExtAudio.ctx.state !== 'running' || video.paused || video.seeking || ExtAudio.retryTimer || ExtAudio.eof) return;
@@ -217,7 +222,9 @@ export function createExternalAudio({ video, S, currentRawUrl, log = () => {}, n
       }
       // 缓冲耗尽（追赶播放进度）：重开流补齐
       if (ExtAudio.nextStart && ExtAudio.nextStart < ExtAudio.ctx.currentTime + 0.05) {
-        ExtAudio.resync(); return;
+        // 短时抖动不重建 FFmpeg，持续没有 PCM 数据才计一次恢复。
+        if (Date.now() - ExtAudio.lastPcmAt > 3000) ExtAudio.retry('underflow', 0);
+        return;
       }
       // 起流后迟迟没有任何声音排期（上游挂起 / 解码卡住）：nextStart 还是 0，上面
       // 那条耗尽判定永远不触发——原先会一直无声到换集。画面在正常播放才重开；
@@ -227,16 +234,22 @@ export function createExternalAudio({ video, S, currentRawUrl, log = () => {}, n
         ExtAudio.retry('silent', 0);
       }
     },
-    // 让路后的恢复：画面恢复后冷却 10s 再重开（防震荡）。原实现只有定义没挂
-    // 任何事件——一次 stalled 之后本地解码就永久静音到换集
+    // 视频重新具备稳定缓冲后尽快恢复音频，避免每次抖动后固定静音 10 秒。
     release() {
-      if (!ExtAudio.on || !ExtAudio.hold || ExtAudio.coolTimer) return;
-      ExtAudio.coolTimer = setTimeout(() => { ExtAudio.coolTimer = 0; ExtAudio.hold = false; ExtAudio.resync(); }, 10000);
+      if (!ExtAudio.on || !ExtAudio.hold || ExtAudio.coolTimer || video.paused || video.seeking) return;
+      ExtAudio.coolTimer = setTimeout(() => {
+        ExtAudio.coolTimer = 0;
+        if (video.paused || video.seeking || video.readyState < 3) return;
+        ExtAudio.hold = false;
+        ExtAudio.resync();
+      }, video.readyState >= 4 ? 350 : 1200);
     },
     resync() {
       if (!ExtAudio.on || !ExtAudio.gain || ExtAudio.hold || video.paused || video.seeking) return;
       ExtAudio.cut();
-      ExtAudio.stream(Math.max(0, (video.currentTime || 0) - 0.3), ExtAudio.gen);
+      if (video.readyState < 3) { ExtAudio.hold = true; return; }
+      const offset = Number(S.trackPrefs?.audioOffset) || 0;
+      ExtAudio.stream(Math.max(0, (video.currentTime || 0) - offset - 0.3), ExtAudio.gen);
     },
     killSrcs() {
       for (const s of ExtAudio.srcs) { try { s.stop(); } catch (e) {} }
@@ -278,9 +291,7 @@ export function createExternalAudio({ video, S, currentRawUrl, log = () => {}, n
       if (ExtAudio.ctx) { try { ExtAudio.ctx.suspend(); } catch (e) {} }
     }
   };
-  // 会话饥饿让路：PCM 与视频是两条夸克会话，限速窗口下 PCM 会饿死视频
-  // （实测并发时视频 Range 22s+ 无响应、画面/进度条冻住但有声）。视频
-  // 缓冲饥饿立即断 PCM 释放会话；画面恢复后冷却 10s 再重开（防震荡，见 release）
+  // 视频真正耗尽时让出独立的 PCM 请求，恢复后重开。
   const hold = () => {
     if (!ExtAudio.on || ExtAudio.hold || video.readyState >= 3 || video.seeking || video.paused) return;
     ExtAudio.hold = true;
@@ -295,6 +306,7 @@ export function createExternalAudio({ video, S, currentRawUrl, log = () => {}, n
   });
   video.addEventListener('seeked', () => { if (ExtAudio.on) ExtAudio.resync(); });
   video.addEventListener('stalled', hold);
+  video.addEventListener('waiting', hold);
   // 暂停即掐 PCM 流：否则 ffmpeg 照常按播放速度产出，暂停多久就白拉多久的
   // 视频流；恢复播放（play）时从当前位置重开
   video.addEventListener('pause', () => {

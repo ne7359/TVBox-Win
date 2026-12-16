@@ -160,7 +160,7 @@ function panLoginSet() {
 // 已知网盘站点把账号状态与详情重叠请求。普通站点待确认存在多条网盘线路时再请求。
 export function warmPanLogin(payload) {
   const label = [payload.siteKey, payload.siteName, payload.detailUrl?.split('?')[0], payload.resume?.lineName].join(' ');
-  if (/玩偶|muou|push|盘搜|网盘|云盘|pansearch|pansoo/i.test(label) || LINE_PAN_MAP.some(([re]) => re.test(label))) {
+  if (String(payload.vodId || '').startsWith('ps:') || /玩偶|muou|push|盘搜|网盘|云盘|pansearch|pansoo|ypanso|jpan/i.test(label) || LINE_PAN_MAP.some(([re]) => re.test(label))) {
     panLoginSet();
   }
 }
@@ -171,7 +171,9 @@ export function warmPanLogin(payload) {
  */
 export async function preferLinesByLogin(lines) {
   if (!lines || lines.length <= 1) return lines;
-  if (!lines.some(line => LINE_PAN_MAP.some(([re]) => re.test(line.name || '')))) return lines;
+  const providers = lines.map(line => LINE_PAN_MAP.find(([re]) => re.test(line.name || ''))?.[1]);
+  // 同一网盘的原画、极速等线路优先级相同，无须等账号状态返回。
+  if (new Set(providers).size === 1) return lines;
   // 状态服务异常时仍可按原顺序起播，后台完成的查询留给下次重排。
   let timer;
   const loggedIn = await Promise.race([

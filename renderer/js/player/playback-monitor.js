@@ -19,7 +19,7 @@ export function bufferedEnd(video) {
 export function isPanProxy(raw) {
   try {
     const u = new URL(raw);
-    return ['127.0.0.1', 'localhost', '[::1]'].includes(u.hostname) && /^\/spider\/[^/]+\/proxy\//.test(u.pathname);
+    return ['127.0.0.1', 'localhost', '[::1]', 'tvbox-engine.invalid', 'tvbox-gateway.invalid'].includes(u.hostname) && /^\/spider\/[^/]+\/(?:\d+\/)?proxy\/(?!mpd\/|seg\/|hls\/|cenc\/)/i.test(u.pathname);
   } catch { return false; }
 }
 
@@ -42,7 +42,11 @@ export function createPlaybackMonitor(video, state, { log, timeout, clock = () =
     const elapsed = Math.round(clock() - state.stallAt);
     state.stallAt = null;
     state.stallMs += elapsed;
-    if (recovered && elapsed >= 1000) log({ event: 'stall_recovered', waitMs: elapsed });
+    if (recovered && elapsed >= 1000) log({
+      event: 'stall_recovered', waitMs: elapsed, playSec: video.currentTime,
+      bufferedMs: Math.max(0, bufferedEnd(video) - (video.currentTime || 0)) * 1000,
+      audioBytes: video.webkitAudioDecodedByteCount
+    });
   }
   function waiting() {
     if (!active || video.seeking || video.paused || state.stallAt != null) return;
@@ -76,7 +80,7 @@ export function createPlaybackMonitor(video, state, { log, timeout, clock = () =
       event: 'play_end', kind, stalls: state.stalls, stallMs: Math.round(state.stallMs),
       seeks: state.seeks, slowestSeekMs: state.slowestSeekMs,
       frames: quality?.totalVideoFrames, dropped: quality?.droppedVideoFrames,
-      playSec: Math.round(video.currentTime || 0)
+      playSec: Math.round(video.currentTime || 0), audioBytes: video.webkitAudioDecodedByteCount
     });
   }
   function begin() {
@@ -141,4 +145,43 @@ export function createKeySeek(video, show, delay = 160) {
     timer = setTimeout(commit, delay);
   }
   return { step, cancel, commit };
+}
+
+// 看视频实际前进了多久。等待缓冲、长定位与暂停不累计无声时间。
+// 媒体切换（含手动选轨和本地封装）后，原生解码计数会从头开始。
+export function monitorNativeAudio(video, { signal, log, fallback, enabled, clock = () => performance.now() }) {
+  let playing = false, lastPosition = 0, played = 0, decided = false, startedAt = clock();
+  function reset() {
+    playing = decided = false;
+    played = 0;
+    startedAt = clock();
+  }
+  function sample() {
+    if (!playing || decided || video.paused || video.ended || video.seeking || video.readyState < 3) return;
+    const now = video.currentTime || 0;
+    const delta = Math.max(0, now - lastPosition) / (video.playbackRate || 1);
+    lastPosition = now;
+    const bytes = video.webkitAudioDecodedByteCount;
+    if (!Number.isFinite(bytes)) return;
+    if (bytes > 0) {
+      decided = true;
+      log({ event: 'audio_decoded', audioBytes: bytes, waitMs: Math.round(clock() - startedAt) });
+      return;
+    }
+    played += delta;
+    if (played >= 5 && !video.muted && video.volume !== 0 && enabled()) {
+      decided = true;
+      fallback();
+    }
+  }
+  video.addEventListener('loadstart', reset, { signal });
+  video.addEventListener('playing', () => {
+    playing = true;
+    lastPosition = video.currentTime || 0;
+    sample();
+  }, { signal });
+  for (const event of ['pause', 'waiting', 'seeking', 'ended']) {
+    video.addEventListener(event, () => { playing = false; }, { signal });
+  }
+  video.addEventListener('timeupdate', sample, { signal });
 }

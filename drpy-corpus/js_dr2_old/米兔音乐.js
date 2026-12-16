@@ -49,7 +49,6 @@ var rule = {
     if (data.code === 200 && data.data && data.data.url) {
         const lrc = data.data.lrc || '';
         const srt = lrcToSrt(lrc);
-        const danmu = srtToDanmu(srt);
         input = {
             parse: 0,              // 关闭嗅探
             url: data.data.url,    // MP3直链
@@ -57,7 +56,6 @@ var rule = {
                 'User-Agent': 'MOBILE_UA',
                 'Referer': 'https://www.qqmp3.vip/'
             },
-            danmaku: danmu,
             subs: [
                 {
                     'format': 'application/x-subrip',

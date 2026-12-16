@@ -1,10 +1,16 @@
-const fs = require('fs');
-const path = require('path');
-const {randomUUID} = require('crypto');
+'use strict';
+const fs = require('node:fs');
+const path = require('node:path');
+const {randomUUID} = require('node:crypto');
+const {pipeline} = require('node:stream/promises');
+const {once} = require('node:events');
 const {atomic} = require('./profile');
+const {trusted, applicationFrame, ORIGIN} = require('./protocol');
+const {get,GATEWAY} = require('../lib/transport');
 
-// 任务串行使用网关连续流。链接与请求头仅保存在内存，历史只记文件名和结果。
-function initDownloads({session,ipcMain,root,baseURL,downloadsDir}) {
+// Chromium's DownloadManager cannot resume a custom-scheme URL. Keep the
+// existing queue and save dialog, but read the same media pipe as the player.
+function initDownloads({ipcMain,root,downloadsDir,choose=opts=>require('electron').dialog.showSaveDialog(opts)}) {
   const file=path.join(root,'downloads.json');
   let current=null, history=[];
   try {
@@ -13,57 +19,57 @@ function initDownloads({session,ipcMain,root,baseURL,downloadsDir}) {
   } catch {}
   const queue=[];
   const save=()=>{try {atomic(file,JSON.stringify(history));} catch {}};
-  function end(job,state) {
-    if (job!==current) return;
-    clearTimeout(job.timer);
-    history.unshift({id:job.id,name:job.name,state,bytes:job.bytes,at:Date.now()});
-    history=history.slice(0,50);
-    current=null;save();setImmediate(next);
-  }
-  function next() {
+  async function next() {
     if (current || !queue.length) return;
     const job=current=queue.shift();
-    job.timer=setTimeout(()=>end(job,'failed'),120000);
-    try {session.downloadURL(job.url);}
-    catch {end(job,'failed');}
+    const controller=job.controller=new AbortController();
+    let state='failed', temp;
+    try {
+      const {canceled,filePath}=await choose({defaultPath:path.join(downloadsDir,job.name)});
+      if (canceled || !filePath || controller.signal.aborted) {state='cancelled';return;}
+      temp=path.join(path.dirname(filePath),'.tvbox-'+job.id+'.part');
+      const req=get(job.url,{signal:controller.signal,headers:{range:'bytes=0-'}});
+      const [response]=await once(req,'response');
+      if (![200,206].includes(response.statusCode)) {response.destroy();return;}
+      job.total=Number(response.headers['content-length'])||0;
+      job.stream=response;
+      job.state='running';
+      response.on('data',chunk=>{job.bytes+=chunk.length;});
+      await pipeline(response,fs.createWriteStream(temp,{flags:'wx'}),{signal:controller.signal});
+      if (!job.bytes || (job.total && job.bytes!==job.total) || controller.signal.aborted) return;
+      await fs.promises.rename(temp,filePath);
+      temp=null;
+      state='completed';
+    } catch { state=job.bytes?'interrupted':'failed'; }
+    finally {
+      if (temp) await fs.promises.unlink(temp).catch(()=>{});
+      if (controller.signal.aborted && state!=='completed') state='cancelled';
+      history.unshift({id:job.id,name:job.name,state,bytes:job.bytes,at:Date.now()});
+      history=history.slice(0,50);save();current=null;setImmediate(next);
+    }
   }
-  session.on('will-download',(event,item)=>{
-    const url=new URL(item.getURL());
-    if (url.origin!==baseURL() || url.pathname!=='/api/stream/continuous' || !url.searchParams.has('downloadId')) return;
-    const job=current;
-    if (!job || url.searchParams.get('downloadId')!==job.id) return event.preventDefault();
-    clearTimeout(job.timer);
-    job.item=item;
-    item.setSaveDialogOptions({defaultPath:path.join(downloadsDir,job.name)});
-    item.on('updated',()=>{job.bytes=item.getReceivedBytes();});
-    item.once('done',(_,state)=>{job.bytes=item.getReceivedBytes();end(job,state);});
-  });
   ipcMain.handle('app:downloads',(e,action,payload={})=>{
-    if (!e.senderFrame || new URL(e.senderFrame.url).origin!==baseURL()) return [];
+    if (!applicationFrame(e)) return [];
     if (action==='add') {
-      const url=new URL(payload.url,baseURL());
-      if (url.origin!==baseURL() || url.pathname!=='/api/stream' || !/^https?:\/\//.test(url.searchParams.get('url'))) throw Error('视频链接无效');
-      const id=randomUUID();
-      url.pathname='/api/stream/continuous';
-      url.searchParams.set('downloadId',id);
+      const url=new URL(payload.url,ORIGIN);
+      if (!trusted(url) || url.pathname!=='/api/stream' || !/^https?:\/\//.test(url.searchParams.get('url'))) throw Error('视频链接无效');
       const name=String(payload.name).replace(/[\\/:*?"<>|\x00-\x1f]/g,'_');
       if (!/\.(mp4|mkv|ts|flv|webm|mov|m4v)$/i.test(name) || name.length>180) throw Error('不支持的文件名');
-      queue.push({id,url:url.href,name,bytes:0});
+      queue.push({id:randomUUID(),url:GATEWAY+'/api/stream/continuous'+url.search,name,bytes:0,state:'waiting'});
       next();
     } else if (action==='clear') {history=[];save();}
     else if (payload.id && current?.id===payload.id) {
-      const item=current.item;
-      if (action==='pause') item?.pause();
-      if (action==='resume' && item?.canResume()) item.resume();
-      if (action==='cancel') {if(item) item.cancel(); else end(current,'cancelled');}
+      if(action==='pause' && current.stream) {current.stream.pause();current.state='paused';}
+      if(action==='resume' && current.stream) {current.stream.resume();current.state='running';}
+      if(action==='cancel') current.controller.abort();
     } else if (action==='cancel') {
       const idx=queue.findIndex(j=>j.id===payload.id);
       if(idx>=0) queue.splice(idx,1);
     }
-    const rows=queue.map(({name,id})=>({id,name,state:'queued'}));
-    if (current) {
-      const {item,name,id,bytes}=current;
-      rows.unshift({name,id,bytes,total:item?.getTotalBytes(),state:!item?'waiting':item.isPaused()?'paused':'running'});
+    const rows=queue.map(({name,id})=>({name,id,state:'queued'}));
+    if(current) {
+      const {id,name,state,bytes,total}=current;
+      rows.unshift({id,name,state,bytes,total});
     }
     return [...rows,...history];
   });

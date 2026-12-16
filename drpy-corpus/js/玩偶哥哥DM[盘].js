@@ -14,11 +14,6 @@ const {
 } = misc;
 const aliTranscodingCache = {};
 const aliDownloadingCache = {};
-let wd_data = {}
-let video_info = {}
-let rule_video_info = {}
-let vod_ids = []
-
 var rule = {
     title: '玩偶哥哥[盘]',
     // host: 'https://www.wogg.net',
@@ -84,7 +79,7 @@ var rule = {
         return videos
     },
     二级: async function (ids) {
-        let {input,getRule} = this;
+        let {input} = this;
         let html = (await getHtml(input)).data
         const $ = pq(html)
         let vod = {
@@ -151,83 +146,6 @@ var rule = {
         }
         vod.vod_play_from = playform.join("$$$")
         vod.vod_play_url = playurls.join("$$$")
-        try {
-            if(video_info?.name){
-                setItem('video_info', {})
-                setItem('rule_video_info', {})
-            }
-            setItem('danmu_flag', 'qq')
-            const tx_rule = await getRule('腾云驾雾[官]')
-            let video_list = vod.vod_play_url.split('#')
-            rule_video_info.name = video_list.map(item=>{
-                return item.split('$')[0]
-            })
-            rule_video_info.url = video_list.map(item=>{
-                return item.split('$')[1]
-            })
-            if (tx_rule) {
-                wd_data = await tx_rule.callRuleFn('搜索', [vod.vod_name])
-                if (wd_data?.list) {
-                    vod_ids = wd_data.list.filter(item => item?.vod_name === vod.vod_name).map(item => item.vod_id);
-                }
-            }
-            if(!Array.isArray(vod_ids)){
-                vod_ids = []
-            }
-            if (vod_ids?.length) {
-                let vod_data = await tx_rule.callRuleFn('二级', [vod_ids])
-                if (vod_data && vod_data.list && vod_data.list.length > 0 && vod_data.list[0].vod_play_url) {
-                    let video_urls = vod_data.list[0].vod_play_url.split('#')
-                    video_info.name = video_urls.map(item => {
-                        return item.split('$')[0]
-                    })
-                    video_info.url = video_urls.map(item => {
-                        return item.split('$')[1]
-                    })
-                    setItem('video_info', video_info)
-                    setItem('rule_video_info', rule_video_info)
-                } else {
-                    vod_ids = []
-                    if (video_info?.name) {
-                        setItem('video_info', {})
-                        setItem('rule_video_info', {})
-                    }
-                    setItem('danmu_flag', 'qiyi')
-                    const qy_rule = await getRule('奇珍异兽[官]')
-                    let video_list = vod.vod_play_url.split('#')
-                    rule_video_info.name = video_list.map(item => {
-                        return item.split('$')[0]
-                    })
-                    rule_video_info.url = video_list.map(item => {
-                        return item.split('$')[1]
-                    })
-                    if (qy_rule) {
-                        wd_data = await qy_rule.callRuleFn('搜索', [vod.vod_name])
-                        wd_data.list.forEach(item => {
-                            if (wd_data !== null && wd_data !== undefined && item?.vod_name === vod.vod_name) {
-                                vod_ids.push(String(item.vod_id))
-                            }
-                        })
-                    }
-                    if (vod_ids?.length && vod_ids.length > 0) {
-                        let vod_data = await qy_rule.callRuleFn('二级', [vod_ids])
-                        if (vod_data && vod_data.list && vod_data.list.length > 0 && vod_data.list[0].vod_play_url) {
-                            let video_urls = vod_data.list[0].vod_play_url.split('#')
-                            video_info.name = video_urls.map(item => {
-                                return item.split('$')[0]
-                            })
-                            video_info.url = video_urls.map(item => {
-                                return item.split('$')[1]
-                            })
-                            setItem('video_info', video_info)
-                            setItem('rule_video_info', rule_video_info)
-                        }
-                    }
-                }
-            }
-        }catch (e) {
-            log(e)
-        }
         return vod
     },
     搜索: async function (wd, quick, pg) {
@@ -249,47 +167,7 @@ var rule = {
         return videos
     },
     lazy: async function (flag, id, flags) {
-        let {getProxyUrl,input,proxyUrl,mediaProxyUrl,getRule} = this;
-        let danmu = ''
-        let lazy_data = ''
-        try {
-            video_info = getItem('video_info')
-            rule_video_info = getItem('rule_video_info')
-            let danmu_flag = getItem('danmu_flag')
-            const tx_rule = await getRule('腾云驾雾[官]')
-            const qy_rule = await getRule('奇珍异兽[官]')
-            if(danmu_flag === 'qq'){
-                for (let i = 0;i < video_info.name.length;i++) {
-                    if(rule_video_info.url[i] === input){
-                        if(matchEpisode(video_info.name[i], rule_video_info.name[i])){
-                            lazy_data = await tx_rule.callRuleFn('lazy',['我是线路',video_info.url[i]])
-                            danmu = lazy_data.danmaku
-                        }else {
-                            lazy_data = await tx_rule.callRuleFn('lazy',['我是线路',video_info.url[i]])
-                            danmu = lazy_data.danmaku
-                        }
-                    }
-                }
-            }else if(danmu_flag === 'qiyi'){
-                for (let i = 0;i < video_info.name.length;i++) {
-                    if(rule_video_info.url[i] === input){
-                        if(matchEpisode(video_info.name[i], rule_video_info.name[i])){
-                            console.log('名字匹配成功',rule_video_info.url[i],i,video_info.url[i])
-                            lazy_data = await qy_rule.callRuleFn('lazy',['我是线路',video_info.url[i]])
-                            danmu = lazy_data.danmaku
-                        }else {
-                            console.log('名字匹配失败',rule_video_info.url[i],i,video_info.url[i])
-                            lazy_data = await qy_rule.callRuleFn('lazy',['我是线路',video_info.url[i]])
-                            danmu = lazy_data.danmaku
-                        }
-                        log("数据更新"+lazy_data)
-                    }
-                }
-            }
-
-        }catch (e) {
-            log(e)
-        }
+        const {input, mediaProxyUrl} = this;
         const ids = input.split('*');
         const urls = [];
         let result = {}
@@ -354,7 +232,6 @@ var rule = {
             // return {
             //     parse: 0,
             //     url: urls,
-            //     danmaku:danmu,
             //     header: {
             //         "Referer": "https://drive.uc.cn/",
             //         "cookie": ENV.get("uc_cookie"),
@@ -363,7 +240,6 @@ var rule = {
             // }
             result["parse"] = 0;
             result["url"] = urls;
-            result["danmaku"] = danmu;
             result["header"] = headers
             return result
         }
@@ -389,7 +265,6 @@ var rule = {
             // return {
             //     parse: 0,
             //     url: urls,
-            //     danmaku:danmu,
             //     header: {
             //         'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
             //         'Referer': 'https://www.aliyundrive.com/',
@@ -397,7 +272,6 @@ var rule = {
             // }
             result["parse"]=0;
             result["url"]=urls;
-            result["danmaku"]=danmu;
             result["header"]={
                 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
                 'Referer': 'https://www.aliyundrive.com/',
@@ -405,20 +279,4 @@ var rule = {
             return result;
         }
     },
-}
-
-function normalizeName(name) {
-    return name.toLowerCase().replace(/\W+/g, ' ').trim();
-}
-
-function matchEpisode(vod_name, file_name) {
-    const vod_normalized = normalizeName(vod_name);
-    const file_normalized = normalizeName(file_name);
-
-    // 使用正则表达式匹配剧集编号
-    const episodeRegex = /(\d+)/;
-    const vodEpisode = vod_normalized.match(episodeRegex)?.[1];
-    const fileEpisode = file_normalized.match(episodeRegex)?.[1];
-
-    return vodEpisode === fileEpisode;
 }

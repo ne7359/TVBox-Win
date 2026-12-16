@@ -2,10 +2,55 @@
  * TVBox Win — preload（contextIsolation 安全桥）
  * 仅暴露受控的最小能力集给渲染层。
  */
-const { contextBridge, ipcRenderer } = require('electron');
+const { contextBridge, ipcRenderer, sharedTexture } = require('electron');
+
+// Draw within the isolated preload world. Only timing notifications cross
+// contextBridge, never the texture, its handle, or a buffer of pixels.
+let output, frameCallback;
+const receivesTextures = !!sharedTexture?.setSharedTextureReceiver;
+if (receivesTextures) sharedTexture.setSharedTextureReceiver(async ({importedSharedTexture: texture},id,serial)=>{
+  let frame;
+  try {
+    if (!output || output.id!==id || serial<=output.serial || !output.canvas.isConnected) return;
+    const {canvas,ctx}=output;
+    frame=texture.getVideoFrame();
+    if (canvas.width!==frame.displayWidth || canvas.height!==frame.displayHeight) {
+      canvas.width=frame.displayWidth;
+      canvas.height=frame.displayHeight;
+    }
+    ctx.drawImage(frame,0,0);
+    output.serial=serial;
+    frameCallback?.(id,{kind:'frame'});
+  } catch (e) {
+    console.warn('[D3D11] Canvas unavailable',e.message);
+    frameCallback?.(id,{kind:'texture-error'});
+  } finally {
+    frame?.close();
+    texture.release();
+  }
+});
 
 contextBridge.exposeInMainWorld('tvboxNative', {
   isElectron: true,
+  // libmpv 原生宿主是 Windows 程序；macOS 不暴露 mpvOpen，播放器自动用 Chromium 内核
+  ...(process.platform === 'win32' ? { mpvOpen: async (media,hls,allowTexture,preferences) => {
+    const canvas=document.querySelector('.mpv-output');
+    const shared=!!(allowTexture && receivesTextures && canvas);
+    const id=await ipcRenderer.invoke('mpv:open',media,hls,shared,preferences);
+    if(shared && id && canvas.isConnected)
+      output={id,canvas,ctx:canvas.getContext('2d',{alpha:false}),serial:0};
+    return id;
+  } } : {}),
+  mpvControl: (id,key,value) => ipcRenderer.send('mpv:control',id,key,value),
+  onMpv: cb => {
+    frameCallback=cb;
+    const listener = (_e,id,data) => cb(id,data);
+    ipcRenderer.on('mpv:event',listener);
+    return () => {
+      if(frameCallback===cb) { frameCallback=null;output=null; }
+      ipcRenderer.removeListener('mpv:event',listener);
+    };
+  },
   profile: (request) => ipcRenderer.sendSync('app:profile', request),
   openExternal: (url) => ipcRenderer.invoke('app:open-external', url),
   openSettings: (anchor) => ipcRenderer.invoke('app:open-settings', anchor || null),

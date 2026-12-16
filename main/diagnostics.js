@@ -7,7 +7,7 @@ const textFields = new Set(['event', 'session', 'site', 'siteName', 'kind', 'sta
 const numericFields = new Set([
   'attempt', 'lineIndex', 'epIndex', 'durationMs', 'detailMs', 'loginWaitMs', 'resolveMs', 'mediaMs',
   'readyMs', 'frameMs', 'waitMs', 'seekMs', 'slowestSeekMs', 'seeks', 'stalls', 'stallMs',
-  'playSec', 'frames', 'dropped', 'track', 'audioTracks', 'subtitleTracks', 'cues', 'partial', 'httpStatus', 'mediaError'
+  'playSec', 'bufferedMs', 'audioBytes', 'frames', 'dropped', 'track', 'audioTracks', 'subtitleTracks', 'cues', 'partial', 'httpStatus', 'mediaError'
 ]);
 function playbackLog(data, version) {
   const fields = { version };
@@ -23,7 +23,7 @@ function playbackLog(data, version) {
 function redact(line) {
   return String(line)
     .replace(/\bhttps?:\/\/[^\s<>"']+/ig, '[URL]')
-    .replace(/\/spider\/[^/\s]+\/proxy\/[^\s"']+/ig, '[媒体地址]')
+    .replace(/\/spider\/[^/\s]+\/(?:\d+\/)?proxy\/[^\s"']+/ig, '[媒体地址]')
     .replace(/(?:\b(?:authorization|cookie|set-cookie|password|passwd|pwd|headers|secret|pst|api_key|[a-z_]*token)\b["']?\s*[:=]).*/ig, '[敏感字段已隐藏]')
     .replace(/[a-z0-9_+%=-]{48,}/ig, '[长标识已隐藏]')
     .slice(0, 1200);
@@ -160,7 +160,7 @@ function createStreamStats(write) {
     for (const entry of groups.values()) write(entry);
     groups.clear();
   }
-  function record(id, result, received = 0, expected = 0) {
+  function record(id, result, received = 0, expected = 0, timing = null) {
     const key = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\.\d{1,8}$/i.test(id || '') ? id : 'internal';
     if (!groups.has(key) && groups.size >= 32) flush();
     if (!timer) {
@@ -171,6 +171,20 @@ function createStreamStats(write) {
     entry.count++;
     entry[result] = (entry[result] || 0) + 1;
     entry.upstreamBytes += received;
+    if (timing) {
+      if (timing.pipelined) entry.pipelined = (entry.pipelined || 0) + 1;
+      if (timing.retried) entry.headerRetries = (entry.headerRetries || 0) + 1;
+      if (timing.resumed) entry.rangeRetries = (entry.rangeRetries || 0) + 1;
+      if (Number.isFinite(timing.cdnHeadMs)) {
+        entry.cdnRanges=(entry.cdnRanges||0)+1;
+        entry.cdnReused=(entry.cdnReused||0)+Number(!!timing.reused);
+        entry.maxCdnHeadMs=Math.max(entry.maxCdnHeadMs||0,timing.cdnHeadMs);
+      }
+      if (timing.elapsedMs >= 3000) entry.slow = (entry.slow || 0) + 1;
+      for (const [field, value] of [['maxRequestMs', timing.elapsedMs], ['maxFirstByteMs', timing.firstByteMs], ['maxGapMs', timing.maxGapMs]]) {
+        if (Number.isFinite(value)) entry[field] = Math.max(entry[field] || 0, value);
+      }
+    }
     if (expected > received) entry.missingBytes = (entry.missingBytes || 0) + expected - received;
     groups.set(key, entry);
   }

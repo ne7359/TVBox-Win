@@ -5,11 +5,17 @@ function options() {
   const settings = store.getSettings();
   const languages = [['', '跟随片源'], ['zh', '中文'], ['yue', '粤语'], ['en', '英语'], ['ja', '日语']];
   const fields = [
-    ['cacheMode', '预缓冲上限（单个视频）', [['low', '低内存 · 64 MiB'], ['balanced', '均衡 · 192 MiB'], ['high', '高性能 · 480 MiB']]],
+    ['playerEngine', '播放内核', [['auto', '自动 · 优先 libmpv'], ['mpv', 'libmpv 原生播放'], ['browser', 'Chromium 兼容播放']]],
+    ['videoDecoder', '原生视频解码', [['auto', '自动硬件加速'], ['d3d11va', 'D3D11VA（回拷）'], ['software', '软件解码']]],
+    ['mpvCacheMiB', '原生播放缓存上限', [[0, '自动'], [128, '128 MiB'], [256, '256 MiB'], [512, '512 MiB']]],
+    ['baiduSeek', '百度原画 MKV 定位', [['fast', '快速 · 优先显示画面'], ['full', '完整 · 补读跳转前字幕']]],
+    ['dragPrefetch', '百度 MKV 拖动预读', [[true, '按索引预读 · 每次最多 10 MiB'], [false, '关闭 · 松手再读取']]],
+    ['cacheMode', '暂停预缓冲上限', [['low', '低内存 · 64 MiB'], ['balanced', '均衡 · 192 MiB'], ['high', '高性能 · 480 MiB']]],
     ['autoNextMode', '自动连播范围', [['line', '仅当前线路'], ['cross', '播完继续下一线路']]],
     ['nextDelay', '连播倒计时', [[0, '立即播放'], [5, '5 秒'], [10, '10 秒'], [15, '15 秒']]],
     ['closeOnEnd', '播放结束且不再连播时', [[false, '显示结束页'], [true, '关闭播放器']]],
     ['audioLang', '首选音轨', languages], ['subLang', '首选内嵌字幕', languages],
+    ['onlineChinese', '在线中文字幕', [[true, '自动 · 仅严格匹配'], [false, '不自动搜索']]],
     ['seekStep', '方向键快进 / 快退', [5, 10, 15, 30, 60].map(n => [n, n + ' 秒'])],
     ['skipIntro', '多集影片跳过片头（秒）'], ['skipOutro', '多集影片跳过片尾（秒）'],
     ['subSize', '文字字幕字号', [[0, '跟随系统'], [18, '小 · 18 px'], [24, '中 · 24 px'], [32, '大 · 32 px'], [40, '特大 · 40 px']]]
@@ -84,7 +90,7 @@ async function downloadRows(action = 'list', id) {
 const PLAYER_UI_ITEMS = [
   ['ctrlBar', '整个播放条（底部控制条）'], ['progress', '进度条'], ['play', '播放 / 暂停按钮'],
   ['prevNext', '上一集 / 下一集按钮'], ['volume', '音量'], ['time', '播放时间'],
-  ['danmu', '弹幕开关与弹幕设置'], ['audio', '音轨'], ['subtitle', '字幕'],
+  ['audio', '音轨'], ['subtitle', '字幕'],
   ['speed', '倍速'], ['skip', '片头片尾'], ['decode', '解码方式'], ['pip', '画中画'], ['shot', '截图'], ['rotate', '旋转'],
   ['fullscreen', '全屏'],
   ['titlebar', '顶部标题栏（整条）'], ['pin', '置顶按钮'], ['info', '播放信息按钮'], ['panel', '剧集（选集）按钮']

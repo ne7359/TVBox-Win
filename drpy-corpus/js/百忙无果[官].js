@@ -32,18 +32,7 @@ var rule = {
     limit: 20,
     play_parse: true,
     lazy: async function () {
-        let {getProxyUrl, input} = this;
-        let ids = input.split('/')
-        let vid = ids[5].replace('.html', '')
-        let cid = ids[4]
-        let result = {};
-        let danmu = getProxyUrl() + "&url=" + encodeURIComponent(`https://galaxy.bz.mgtv.com/getctlbarrage?vid=${vid}&cid=${cid}`)
-        console.log(danmu)
-        result["parse"] = 1;
-        result["url"] = input;
-        result["jx"] = 1
-        result["danmaku"] = danmu;
-        return result
+        return { parse: 1, url: this.input, jx: 1 };
     },
     一级: async function () {
         let {input} = this;
@@ -176,55 +165,5 @@ var rule = {
             }
         });
         return setResult(d)
-    },
-    proxy_rule: async function (params) {
-        let {input} = this;
-        log('[proxy_rule] input:', input);
-        let resp = await getHtml({
-            url: decodeURIComponent(input),
-            method: 'GET',
-            headers: {
-                'User-Agent': PC_UA,
-            }
-        });
-        log("加载弹幕");
-        let damu = await getDanmu(resp.data);
-        return [200, 'text/xml', damu];
     }
-}
-
-async function getDanmu(data) {
-    let danmu = '<i>';
-    if (data) {
-        const urls = Array.from({length: 121}, (_, i) =>
-            `https://${data.data.cdn_list.split(",")[0]}/${data.data.cdn_version}/${i}.json`);
-
-        try {
-            const responses = await Promise.all(urls.map(url => getHtml(url)));
-            responses.forEach(response => {
-                const list = response.data;
-                if (typeof list === 'object' && list?.data?.items) {
-                    list.data.items.forEach(item => {
-                        danmu += `<d p="${item.time / 1000},1,25,${gcolor()}">${item.content}</d>`;
-                    });
-                }
-            });
-        } catch (error) {
-            console.error("Error fetching danmu data:", error);
-        }
-
-        danmu += '</i>';
-        log("读取弹幕成功");
-        return danmu;
-    }
-}
-
-function gcolor() {
-    // 生成随机的红、绿、蓝分量
-    let r = Math.floor(Math.random() * 256);
-    let g = Math.floor(Math.random() * 256);
-    let b = Math.floor(Math.random() * 256);
-
-    // 将 RGB 分量转换为十进制颜色值
-    return (r << 16) + (g << 8) + b;
 }

@@ -1,0 +1,217 @@
+// Use the same control/event surface as the browser fallback. Only the active
+// session installs overrides, so Hls.js always gets a real HTMLMediaElement.
+export function openNative(video, state, media, onError) {
+  const api = window.tvboxNative;
+  const canvas = document.createElement('canvas');
+  canvas.className = 'mpv-output';
+  video.before(canvas);
+  video.classList.add('native-output');
+  const ctx = canvas.getContext('2d', {alpha:false});
+  const controller = new AbortController();
+  const callbacks = new Map();
+  let id, closed=false, callbackId=0, frames=0, loaded=false, paused=true, ended=false;
+  let current=0, duration=NaN, buffered=0, seeking=false, waiting=false, dropped=0;
+  let volume=video.volume, muted=video.muted, speed=video.playbackRate, pip;
+  let width=0, height=0, tracks, pendingSeek;
+  const emit = name => video.dispatchEvent(new Event(name));
+  function send(key,value) { if (id && !closed) api.mpvControl(id,key,value); }
+  function play() {
+    if (ended) seek(0);
+    if (paused) { paused=false; send('pause',false); emit('play'); emit('playing'); }
+    return Promise.resolve();
+  }
+  function pause() {
+    if (!paused) { paused=true; send('pause',true); emit('pause'); }
+  }
+  function seek(t) {
+    if (!Number.isFinite(t) || !id) return;
+    ended=false;
+    current=Math.max(0,Math.min(duration || Infinity,t));
+    pendingSeek=current;
+    seeking=true;
+    emit('seeking');
+    send('seek',current);
+  }
+  function resize() {
+    const factor=window.devicePixelRatio || 1;
+    send('width',Math.round(video.clientWidth*factor));
+    send('height',Math.round(video.clientHeight*factor));
+    canvas.style.transform=video.classList.contains('rot90') ? 'rotate(90deg) scale(var(--rot-scale,1))' :
+      video.classList.contains('rot180') ? 'rotate(180deg)' :
+      video.classList.contains('rot270') ? 'rotate(270deg) scale(var(--rot-scale,1))' : '';
+    canvas.style.setProperty('--rot-scale',String(video.clientHeight/Math.max(1,video.clientWidth)));
+  }
+  const observer = new ResizeObserver(resize);
+  observer.observe(video);
+  // Moving a window between displays can change DPI without changing CSS size.
+  let dpi;
+  function watchScale() {
+    dpi?.removeEventListener('change',watchScale);
+    dpi=matchMedia('(resolution: '+window.devicePixelRatio+'dppx)');
+    dpi.addEventListener('change',watchScale,{once:true,signal:controller.signal});
+    resize();
+  }
+  watchScale();
+  document.addEventListener('fullscreenchange',resize,{signal:controller.signal});
+  function releasePip(element=pip) {
+    if (!element) return;
+    if (pip===element) pip=null;
+    element.srcObject?.getTracks().forEach(t=>t.stop());
+    element.srcObject=null;
+    element.remove();
+  }
+  async function pictureInPicture() {
+    releasePip();
+    const element=pip=document.createElement('video');
+    element.hidden=true;
+    element.muted=true;
+    document.body.append(element);
+    try {
+      element.srcObject=canvas.captureStream();
+      element.addEventListener('leavepictureinpicture',()=>releasePip(element),{once:true});
+      element.srcObject.getVideoTracks()[0]?.requestFrame?.();
+      await element.play();
+      if (closed || pip!==element) throw new DOMException('Playback changed','AbortError');
+      return await element.requestPictureInPicture();
+    } catch(e) { releasePip(element); throw e; }
+  }
+  const overrides={
+    play:{value:play}, pause:{value:pause}, requestPictureInPicture:{value:pictureInPicture},
+    paused:{get:()=>paused},ended:{get:()=>ended},seeking:{get:()=>seeking},
+    readyState:{get:()=>!loaded?0:waiting?2:4},duration:{get:()=>duration},
+    videoWidth:{get:()=>width},videoHeight:{get:()=>height},
+    currentTime:{get:()=>current,set:seek},
+    playbackRate:{get:()=>speed,set:x=>{speed=x;send('speed',x);}},
+    volume:{get:()=>volume,set:x=>{volume=x;send('volume',x*100);}},
+    muted:{get:()=>muted,set:x=>{muted=x;send('mute',x);}},
+    buffered:{get:()=>({length:1,start:()=>current,end:()=>current+buffered})},
+    getVideoPlaybackQuality:{value:()=>({totalVideoFrames:frames,droppedVideoFrames:dropped})},
+    requestVideoFrameCallback:{value:fn=>{callbacks.set(++callbackId,fn);return callbackId;}},
+    cancelVideoFrameCallback:{value:key=>callbacks.delete(key)}
+  };
+  for (const [name,descriptor] of Object.entries(overrides))
+    Object.defineProperty(video,name,{...descriptor,configurable:true});
+  function delivered(surface) {
+    if(canvas.dataset.surface!==surface) canvas.dataset.surface=surface;
+    frames++;
+    for(const [key,cb] of [...callbacks]) {callbacks.delete(key);cb(performance.now(),{mediaTime:current});}
+  }
+  const unsubscribe=api.onMpv((session,event)=>{
+    if (session!==id || closed) return;
+    if (event.kind==='drag-metrics') {
+      state.dragMetrics=event;
+      return;
+    }
+    if (event.kind==='surface') {
+      if(event.mode==='rgbx') readPixels().catch(playbackError);
+      return;
+    }
+    if (event.kind==='frame') return delivered('d3d11');
+    if (event.kind==='texture-error') return onError('texture');
+    if (event.kind==='error') return onError();
+    if (event.kind==='tracks') {tracks=event;return;}
+    if (event.kind!=='state') return;
+    width=event.w;
+    height=event.h;
+    duration=event.duration>0 ? event.duration : Infinity;
+    buffered=event.buffered;
+    dropped=event.drop;
+    state.hwdec=event.hwdec;
+    state.transfer=event.transfer;
+    state.cacheMiB=event.cacheMiB;
+    if (!loaded) {
+      if (!event.ready) return;
+      loaded=true;
+      current=event.time;
+      emit('loadedmetadata');
+      emit('canplay');
+      return;
+    }
+    if (seeking) {
+      if (!event.ready || (Math.abs(event.time-pendingSeek)>2 && event.time<duration-1)) return;
+      seeking=false;
+      current=event.time;
+      emit('seeked');
+    }
+    current=event.time;
+    if (waiting!==event.waiting) {
+      waiting=event.waiting;
+      if (!paused) emit(waiting?'waiting':'playing');
+    }
+    emit('timeupdate');
+    if(event.ended && !ended && !seeking && !closed) {
+      ended=true; paused=true; emit('pause'); emit('ended');
+    }
+  });
+  function playbackError() { if(!closed) onError(); }
+  async function start() {
+    const {cacheMode,baiduSeek,dragPrefetch,videoDecoder,mpvCacheMiB}=state.options;
+    const token=await api.mpvOpen(media,state.hlsMode,!state.disableSharedTexture,
+      {cacheMode,baiduSeek,dragPrefetch,videoDecoder,mpvCacheMiB});
+    if (closed) { if(token) api.mpvControl(token,'close'); return; }
+    if (!token) throw Error('native player unavailable');
+    id=token;
+    resize();
+    send('volume',volume*100); send('mute',muted); send('speed',speed);
+    send('audio-delay',Number(state.trackPrefs.audioOffset)||0);
+    send('sub-delay',Number(state.trackPrefs.subOffset)||0);
+    if (state.options.subSize) send('sub-font-size',Number(state.options.subSize));
+  }
+  // Only software output opens a pixel stream. Shared textures are drawn by preload.
+  async function readPixels() {
+    const response=await fetch('/_mpv/'+id,{signal:controller.signal});
+    if (!response.ok) throw Error('video surface unavailable');
+    const header=new Uint8Array(8), view=new DataView(header.buffer);
+    let data=header, filled=0, w=0, h=0, pixels;
+    for await (const chunk of response.body) {
+      if (closed) break;
+      for(let pos=0;pos<chunk.length;) {
+        const n=Math.min(data.length-filled,chunk.length-pos);
+        data.set(chunk.subarray(pos,pos+n),filled);
+        pos+=n; filled+=n;
+        if (filled<data.length) continue;
+        filled=0;
+        if(data===header) {
+          w=view.getUint32(0,true); h=view.getUint32(4,true);
+          if (!w || !h || w>3840 || h>2160) throw Error('invalid frame size');
+          if (pixels?.length!==w*h*4) pixels=new Uint8Array(w*h*4);
+          data=pixels;
+          continue;
+        }
+        if(canvas.width!==w || canvas.height!==h) {canvas.width=w;canvas.height=h;}
+        const frame=new VideoFrame(pixels,{format:'RGBX',codedWidth:w,codedHeight:h,timestamp:frames});
+        try { ctx.drawImage(frame,0,0); } finally { frame.close(); }
+        delivered('rgbx');
+        data=header;
+      }
+    }
+    if(!closed) throw Error('frame stream ended');
+  }
+  start().catch(playbackError);
+  return {
+    canvas,send,resize,
+    get meta(){
+      const list=type=>(tracks?.tracks||[]).filter(t=>t.type===type).map(t=>({
+        ...t,trackId:t.id,name:t.title||t.lang||(type==='audio'?'音轨 ':'字幕 ')+t.id,isText:!/pgs|dvd_subtitle/i.test(t.codec)
+      }));
+      return {container:tracks?.container?.split(',')[0], videoCodec:tracks?.codec,
+        audioTracks:list('audio'),subtitleTracks:list('sub')};
+    },
+    close(){
+      if(closed) return;
+      send('close');
+      closed=true;
+      observer.disconnect();
+      unsubscribe();
+      controller.abort();
+      callbacks.clear();
+      releasePip();
+      canvas.remove();
+      video.classList.remove('native-output');
+      for(const key of Object.keys(overrides)) delete video[key];
+      video.volume=volume;
+      video.muted=muted;
+      video.playbackRate=speed;
+    }
+  };
+}

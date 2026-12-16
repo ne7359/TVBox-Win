@@ -2,15 +2,19 @@ import { $, el, toast } from '../ui.js';
 import { safeFetchJson, decodePanInfo } from '../spider.js';
 import * as store from '../store.js';
 import { PgsDecoder, pgsBlockInfo } from './pgs.js';
-import { subtitleKey } from './playback-state.js';
-import { decodeSubBuffer, fmtVttTime, toVTT, subtitleEvents } from './subtitle-formats.js';
+import { subtitleKey, episodeNumber, preferredTrack } from './playback-state.js';
+import { decodeSubBuffer, fmtVttTime, toVTT, subtitleEvents, rememberedSubtitle, matchesChineseTrack } from './subtitle-formats.js';
 
 // 字幕轨道、轮询和图片缓存只属于当前播放器，不在多个窗口间共享。
 export function createSubtitles({
-  video, stage, danmuLayer, S, work, currentLine, currentEp, currentRawUrl,
+  video, stage, S, work, currentLine, currentEp, currentRawUrl,
   rememberTrack, showOsd, logDiag
 }) {
+  let available = [];
+  let autoEpoch = 0;
   function cancelSubtitleRequests() {
+    autoEpoch++;
+    S.translating = false;
     S.externalCtl?.abort();
     S.shareCtl?.abort();
     S.externalCtl = S.shareCtl = null;
@@ -23,13 +27,14 @@ export function createSubtitles({
     cancelSubtitleRequests();
     releaseSubtitleTap();
     clearSubTracks();
+    available = [];
     S.subtitleOff = !!S.trackPrefs.off;
     S.manualTrack = false;
     updateSubBtn('none');
   }
   window.addEventListener('pagehide', () => { cancelSubtitleRequests(); releaseSubtitleTap(); });
   function subMemoryKey() { return subtitleKey(work, currentLine(), currentEp()); }
-  function subMemory() { return store.readJSON(subMemoryKey(), null); }
+  function subMemory() { return rememberedSubtitle(store.readJSON(subMemoryKey(), null)); }
   function clearChoice() {
     cancelSubtitleRequests();
     S.subtitleOff = true;
@@ -41,6 +46,7 @@ export function createSubtitles({
   }
 
   function clearSubTracks() {
+    S.mpv?.send('sid','no');
     for (const t of video.querySelectorAll('track')) {
       try { if (t.src && t.src.startsWith('blob:')) URL.revokeObjectURL(t.src); } catch (e) {}
       t.remove();
@@ -52,6 +58,7 @@ export function createSubtitles({
 
   function mountVtt(name, vtt) {
     clearSubTracks();
+    if(S.mpv) { S.mpv.send('sub',vtt); return; }
     const track = document.createElement('track');
     track.kind = 'subtitles';
     track.label = name;
@@ -64,18 +71,21 @@ export function createSubtitles({
   }
 
   function rememberVtt(name, vtt) {
-    if (vtt.length < 400e3 && S.siteKey && S.vodId) store.writeJSON(subMemoryKey(), { name, vtt });
+    if (vtt.length < 400e3 && S.siteKey && S.vodId) store.writeJSON(subMemoryKey(), { name, vtt, source: 'selected' });
   }
-  function applySubtitle(name, subText) {
+  function applySubtitle(name, subText, automatic = false) {
+    const vtt = toVTT(subText);
+    if (automatic && !matchesChineseTrack(vtt, mediaDuration())) return false;
     if (S.subtitleOff) rememberTrack({ off: false });
     S.subtitleOff = false;
-    S.manualTrack = true;
+    S.manualTrack = !automatic;
+    S.extSubApplied = true;
     cancelSubtitleRequests();
-    const vtt = toVTT(subText);
     mountVtt(name, vtt);
-    rememberVtt(name, vtt);
+    if (!automatic) rememberVtt(name, vtt);
     updateSubBtn('external', name);
     showOsd('字幕：' + name);
+    return true;
   }
 
   function updateSubBtn(state, name) {
@@ -92,6 +102,7 @@ export function createSubtitles({
 
   async function loadSubFromUrl(url, name, opts = {}) {
     const { gen = S.gen, quiet } = opts;
+    if (!quiet) { cancelSubtitleRequests(); S.manualTrack = true; }
     S.externalCtl?.abort();
     const ctl = S.externalCtl = new AbortController();
     try {
@@ -111,7 +122,7 @@ export function createSubtitles({
       } finally { clearTimeout(timer); }
       if (gen !== S.gen || S.externalCtl !== ctl) return false;   // 下载期间已换集/换线：丢弃
       if (quiet && (S.manualTrack || S.subtitleOff)) return false;
-      await loadSubFromText(name || '网络字幕', buf);
+      if (!applySubtitle(name || '网络字幕', decodeSubBuffer(buf), quiet)) return false;
       renderSubMenu();
       return true;
     } catch (e) {
@@ -120,119 +131,151 @@ export function createSubtitles({
       logDiag({ event: 'sub_fail' });
       if (!quiet) toast(`字幕加载失败：${msg}`, 'err');
       return false;
+    } finally {
+      if (S.externalCtl === ctl) S.externalCtl = null;
     }
   }
 
-  async function loadExternalSubTracks(subs, gen) {
-    // 串行加载、首条成功即挂载（原并发下"最终显示哪条"取决于网络完成顺序）
-    const list = (subs || []).slice(0, 4);
-    for (let i = 0; i < list.length; i++) {
-      if (gen != null && gen !== S.gen) return;   // 换集/换线：本集字幕整体作废
-      if (S.subExtracting || S.manualTrack || S.subtitleOff) return;   // 用户已选内嵌/图形字幕且在渐进挂载：迟到的站点字幕不抢
-      const ok = await loadSubFromUrl(list[i].url, list[i].name || `外挂字幕${i + 1}`, { gen, quiet: true });
-      if (ok) { S.extSubApplied = true; return; }
-    }
-    if (gen === S.gen && list.length && !S.manualTrack && !S.subtitleOff && !S.subExtracting) {
-      toast('外挂字幕全部加载失败（详情见播放诊断日志），可手动打开本地字幕', 'err', 4000);
-    }
+  function mediaDuration() {
+    return Number.isFinite(video.duration) && video.duration > 0 ? video.duration : S.subtitleDuration;
   }
 
-  // 网盘分享内置字幕直读：站点 play 不带 subs 且选集 id 是盘搜/语料分享格式时，
-  // 网关去分享目录找同名字幕（转存→直链），命中则并入预取队列自动挂载。
-  // 失败静默（详情落诊断日志）——没有字幕是常态，不能打扰起播
-  async function prefetchShareSubtitle(gen) {
-    if (subMemory() || S.manualTrack || S.subtitleOff || gen !== S.gen) return;
+  function registerTracks(subs) {
+    available = Array.isArray(subs) ? subs.filter(s => s && typeof s.url === 'string' && s.url) : [];
+  }
+
+  // 片源明确关联的字幕优先。只有与当前集相符且内容是中文的轨道才自动挂载。
+  async function autoSubtitle(gen) {
+    if (S.translating || S.manualTrack || S.onlineCtl || S.externalCtl || S.shareCtl) return;
+    const epoch = ++autoEpoch;
+    const current = () => epoch === autoEpoch && S.canplayed && gen === S.gen && !S.manualTrack &&
+      !S.subtitleOff && !S.subExtracting && !S.extSubApplied;
+    if (!current() || subMemory() || Array.from(video.textTracks).some(t => t.mode === 'showing' && /^(subtitles|captions)$/.test(t.kind))) return;
     const ep = currentEp();
-    const pan = ep && ep.id ? decodePanInfo(ep.id) : null;
-    if (!pan) { await prefetchOnlineSubtitle(gen); return; }   // 非分享集：直接在线兜底
-    const q = new URLSearchParams({
-      provider: pan.provider, shareId: pan.shareId, fid: pan.fid || '',
-      subFid: pan.subFid || '', subToken: pan.subToken || '', stoken: pan.stoken || '',
-      name: (ep && ep.name) || ''
+    if (!ep) return;
+    const pan = ep.id ? decodePanInfo(ep.id) : null;
+    if (!available.length && pan) {
+      const q = new URLSearchParams({
+        provider: pan.provider, shareId: pan.shareId, fid: pan.fid || '',
+        subFid: pan.subFid || '', subToken: pan.subToken || '', stoken: pan.stoken || '',
+        name: ep.name || ''
+      });
+      const ctl = S.shareCtl = new AbortController();
+      try {
+        const out = await safeFetchJson('/api/subtitle/share?' + q, null, 95000, ctl.signal);
+        if (!current() || S.shareCtl !== ctl) return;
+        registerTracks(out?.subs);
+        if (!available.length) logDiag({ event: 'share_sub_miss', provider: pan.provider });
+      } catch {
+        if (!current() || S.shareCtl !== ctl) return;
+        logDiag({ event: 'share_sub_miss', provider: pan.provider, kind: 'request' });
+      } finally {
+        if (S.shareCtl === ctl) S.shareCtl = null;
+      }
+    }
+    const wanted = episodeNumber(ep.name);
+    const possible = available.filter(track => {
+      const number = episodeNumber(track.name);
+      if (!number) return true;
+      return wanted && number.episode === wanted.episode &&
+        (wanted.season == null || number.season == null || wanted.season === number.season);
     });
-    const ctl = S.shareCtl = new AbortController();
-    try {
-      const out = await safeFetchJson(`/api/subtitle/share?${q}`, null, 95000, ctl.signal);
-      if (gen !== S.gen || ctl.signal.aborted) return;
-      const subs = (out && out.subs) || [];
-      if (!(out && out.cached) && out && out.error) {
-        logDiag({ event: 'share_sub_miss', provider: pan.provider });
-      }
-      if (subs.length) {
-        await loadExternalSubTracks(subs, gen);
-      } else {
-        await prefetchOnlineSubtitle(gen);   // 分享没字幕 → 在线兜底（不受网盘链路限制）
-      }
-    } catch (e) {
-      if (gen !== S.gen || ctl.signal.aborted) return;
-      logDiag({ event: 'share_sub_miss', provider: pan.provider, kind: 'request' });
-      await prefetchOnlineSubtitle(gen);
+    const chinese = track => /中文|简体|繁体|简中|繁中|中字|\b(?:zh|chi|zho|chs|cht)\b/i.test([track.name, track.lang].join(' '));
+    possible.sort((a, b) => Number(chinese(b)) - Number(chinese(a)));
+    for (const track of possible.slice(0, 4)) {
+      if (!current()) return;
+      if (await loadSubFromUrl(track.url, track.name || '片源字幕', { gen, quiet: true })) return;
     }
+    if (current() && S.options.onlineChinese !== false) await onlineSubtitle(gen, false);
   }
 
-  // 在线字幕源兜底（share 未命中后自动链上）：subtitlecat 按标题/集号匹配英文 srt →
-  // 网关逐句机翻中文（NDJSON 渐进，与内嵌提取同一套挂载/记忆机制）。静默成功，
-  // 失败只落 online_sub_miss 诊断日志。优先级：站点/分享/记忆/提取中的字幕都不让位。
-  async function prefetchOnlineSubtitle(gen) {
+  // 机翻是本次播放的显式操作，切集、关闭或另选一轨都会取消。
+  async function onlineSubtitle(gen, translate) {
     const ep = currentEp();
-    if (!ep || !ep.name || S.subtitleOff || S.manualTrack) return;
-    try { if (subMemory()) return; } catch (e) {}   // 已有完整记忆：不再折腾
-    const q = new URLSearchParams({ title: (S.vod && S.vod.vod_name) || '', ep: ep.name || '' });
-    const ctl = new AbortController();
-    S.onlineCtl = ctl;
+    if (!ep || gen !== S.gen) return;
+    const duration = mediaDuration();
+    if (!S.canplayed || !Number.isFinite(duration) || duration <= 0) {
+      if (translate) toast('请等待视频时长加载完成后再试', '', 3000);
+      return;
+    }
+    if (translate) cancelSubtitleRequests();
+    else if (S.subtitleOff || S.manualTrack || S.extSubApplied || S.onlineCtl || subMemory()) return;
+    const q = new URLSearchParams({
+      title: S.vod?.vod_name || '', ep: ep.name || '',
+      series: currentLine()?.eps?.length > 1 ? '1' : '0', duration: String(duration),
+      translate: translate ? '1' : '0'
+    });
+    const ctl = S.onlineCtl = new AbortController();
+    const current = () => gen === S.gen && S.onlineCtl === ctl;
     const onlineAt = performance.now();
-    const timer = setTimeout(() => ctl.abort(), 180000);   // 搜索+下载+翻译全程 3min 封顶
+    const timer = setTimeout(() => ctl.abort(), 180000);
     const state = { list: [], seen: new Set() };
-    let mounted = false, doneName = null;
+    const name = translate ? '在线 · 中文（本集机翻）' : '在线 · 中文';
+    const kind = translate ? 'translate' : 'chinese';
+    S.translating = translate;
+    if (translate) { renderSubMenu(); showOsd('正在查找本集匹配的英文字幕…'); }
     try {
-      const res = await fetch(`/api/subtitle/online?${q}`, { signal: ctl.signal });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const res = await fetch('/api/subtitle/online?' + q, { signal: ctl.signal });
+      if (!res.ok) throw Error('HTTP ' + res.status);
+      let complete = false, mounted = false;
       for await (const msg of subtitleEvents(res.body)) {
-        if (gen !== S.gen || S.onlineCtl !== ctl) return;
-        if (msg.type === 'blocks') {
-          // 首批到达时才挂轨（此刻再查一次优先级：别的字幕已上就丢弃在线结果）
-          if (!mounted) {
-            if (S.extSubApplied || S.subExtracting || S.manualTrack || S.subtitleOff || gen !== S.gen) { ctl.abort(); return; }
-            try { if (subMemory()) { ctl.abort(); return; } } catch (e) {}
-            clearSubTracks();
-            try { embeddedTextTrack = video.addTextTrack('subtitles', '在线字幕', 'zh-CN'); } catch (e) {}
-            if (!embeddedTextTrack) { ctl.abort(); return; }
-            embeddedTextTrack.mode = 'showing';
-            S.subExtracting = true;   // 让位机制同样生效：记忆字幕不覆盖在线轨
-            mounted = true;
-            logDiag({ event: 'online_sub_first', waitMs: Math.round(performance.now() - onlineAt) });
+        if (!current()) return;
+        if (msg.type === 'done') { complete = true; continue; }
+        if (!msg.blocks?.length) continue;
+        if (!mounted) {
+          if (!translate && (S.extSubApplied || S.subExtracting || S.manualTrack || S.subtitleOff || subMemory())) return;
+          const track = video.addTextTrack('subtitles', name, 'zh-CN');
+          clearSubTracks();
+          embeddedTextTrack = track;
+          track.mode = 'showing';
+          if (translate) {
+            if (S.subtitleOff) rememberTrack({ off: false });
+            S.manualTrack = true;
+            S.subtitleOff = false;
           }
-          addEmbeddedCues(state, 'embedded', msg.blocks);
-        } else if (msg.type === 'done') doneName = msg;
+          S.subExtracting = true;
+          mounted = true;
+          updateSubBtn('external', name);
+          logDiag({ event: 'online_sub_first', kind, waitMs: Math.round(performance.now() - onlineAt) });
+        }
+        addEmbeddedCues(state, 'embedded', msg.blocks);
+        if (S.mpv) {
+          const lines = state.list.map(cue=>{
+            const times=cueTimes.get(cue) || [cue.startTime,cue.endTime];
+            return fmtVttTime(times[0])+' --> '+fmtVttTime(times[1])+'\n'+cue.text+'\n';
+          });
+          S.mpv.send('sub','WEBVTT\n\n'+lines.join('\n'));
+        }
       }
-      if (gen !== S.gen || S.onlineCtl !== ctl) return;
-      if (!state.list.length) throw new Error('在线源无可用字幕');
-      doneName = doneName || {};
-      const name = doneName.name || '在线 · 中文';
-      updateSubBtn('external', name);
-      saveEmbeddedMemory(name, state.list);
-      logDiag({ event: 'online_sub_hit', cues: state.list.length });
-      renderSubMenu();
+      if (!current()) return;
+      if (!complete || !state.list.length) throw Error('在线源无可用字幕');
+      logDiag({ event: 'online_sub_hit', kind, cues: state.list.length });
     } catch (e) {
-      if (gen !== S.gen || S.onlineCtl !== ctl) return;
-      if (state.list.length && mounted) {
-        // 部分已挂载：保留展示（完整度由日志说话），不写记忆
-        logDiag({ event: 'online_sub_partial', cues: state.list.length });
+      if (!current()) return;
+      if (state.list.length) {
+        logDiag({ event: 'online_sub_partial', kind, cues: state.list.length });
       } else {
-        const kind = e.name === 'AbortError' ? 'timeout' : /匹配|未搜到|缺少有效/.test(e.message) ? 'no_match' : 'request';
-        logDiag({ event: 'online_sub_miss', kind });
+        const failure = e.name === 'AbortError' ? 'timeout' : /匹配|未搜到|缺少有效/.test(e.message) ? 'no_match' : 'request';
+        logDiag({ event: 'online_sub_miss', kind, reason: failure });
       }
+      if (translate) toast(e.name === 'AbortError' ? '字幕翻译超时' : e.message || '本集字幕翻译失败', 'err', 4000);
     } finally {
       clearTimeout(timer);
-      if (gen === S.gen && S.onlineCtl === ctl) S.subExtracting = false;
+      if (current()) {
+        S.subExtracting = S.translating = false;
+        S.onlineCtl = null;
+        renderSubMenu();
+      }
     }
   }
 
   async function importFile(file) {
     if (!file) return;
-    const gen = S.gen;
+    cancelSubtitleRequests();
+    const gen = S.gen, epoch = autoEpoch;
+    S.manualTrack = true;
     const bytes = await file.arrayBuffer();
-    if (gen !== S.gen) return;
+    if (gen !== S.gen || epoch !== autoEpoch) return;
     await loadSubFromText(file.name, bytes);
     renderSubMenu();
   }
@@ -254,6 +297,7 @@ export function createSubtitles({
     if (!S.siteKey || !S.vodId || S.subExtracting || S.subtitleOff || S.manualTrack) return;
     const saved = subMemory();
     if (saved?.vtt) {
+      S.manualTrack = true;
       mountVtt(saved.name, saved.vtt);
       updateSubBtn('external', saved.name + '（记忆）');
     }
@@ -265,11 +309,33 @@ export function createSubtitles({
     menu.append(el('div', { class: 'cm-title' }, '字幕',
       el('span', { class: 'grow' }),
       el('span', { style: { cursor: 'pointer' }, onclick: clearChoice }, '关闭字幕')));
-    // 内嵌轨
     if (S.subtitleOff) menu.append(el('div', { class: 'cm-item', onclick: () => {
       rememberTrack({ off: false, sub: '' }); S.subtitleOff = false; S.manualTrack = false; S.extSubApplied = false;
-      renderSubMenu(); prefetchShareSubtitle(S.gen);
+      renderSubMenu();
+      const idx = preferredTrack(S.embeddedSubs, S.trackPrefs.sub || S.options.subLang || 'zh', 'sub');
+      if (idx >= 0) extractEmbeddedSubtitle(S.embeddedSubs[idx], true);
+      else autoSubtitle(S.gen);
     } }, '恢复自动字幕'));
+    const online = el('button', {
+      class: 'cm-item', type: 'button', id: 'translateEpisode',
+      onclick: () => {
+        if (!S.translating) { onlineSubtitle(S.gen, true); return; }
+        cancelSubtitleRequests();
+        if (S.subName === '在线 · 中文（本集机翻）') {
+          clearSubTracks();
+          updateSubBtn('none');
+        }
+        renderSubMenu();
+      }
+    }, S.translating ? '取消本集机翻' : '手动机翻英文字幕（仅本集）');
+    menu.append(online, el('div', { class: 'cm-note' },
+      S.options?.onlineChinese === false ? '已关闭在线自动搜索' : '在线自动加载只使用匹配的中文字幕'));
+    if (S.subName) menu.append(el('div', { class: 'cm-note' }, '当前字幕 · ' + S.subName));
+    for (const [i, item] of available.entries()) {
+      menu.append(el('div', {
+        class: 'cm-item', onclick: () => loadSubFromUrl(item.url, item.name || '片源字幕')
+      }, el('span', { class: 'grow' }, item.name || '片源字幕 ' + (i + 1))));
+    }
     if (S.embeddedSubs.length) {
       const allGraphic = S.embeddedSubs.every((t) => t.isText === false);
       const anyPgs = S.embeddedSubs.some((t) => t.isText === false && /PGS/i.test(t.codec || ''));
@@ -350,7 +416,7 @@ export function createSubtitles({
     }
     if (S.trackPrefs?.subOffset) shiftCues(trackRef === 'embedded' ? embeddedTextTrack : trackRef);
   }
-  // 完成/中断后把已扫到的字幕转正为记忆字幕（与外挂同一套 key）：连播/重进秒挂
+  // 仅完整提取的内嵌字幕可写入按集记忆，在线字幕不落盘。
   function saveEmbeddedMemory(name, cueList) {
     const sorted = [...cueList].map(c => cueTimes.has(c) ? { startTime: cueTimes.get(c)[0], endTime: cueTimes.get(c)[1], text: c.text } : c).sort((a, b) => a.startTime - b.startTime);
     const out = ['WEBVTT', ''];
@@ -368,6 +434,14 @@ export function createSubtitles({
     S.subtitleOff = false;
     S.manualTrack = true;
     if (!auto) rememberTrack({ off: false, sub: track.lang || track.name || track.title });
+    if(S.mpv) {
+      clearSubTracks();
+      S.extSubApplied=true;
+      S.mpv.send('sid',track.trackId);
+      updateSubBtn('external',track.name || track.lang);
+      renderSubMenu();
+      return;
+    }
     const raw = currentRawUrl();
     if (!raw) return;
     const gen = S.gen;
@@ -583,7 +657,7 @@ export function createSubtitles({
     pgsCanvas = document.createElement('canvas');
     pgsCanvas.className = 'pgs-canvas';
     pgsCanvas.id = 'pgsCanvas';
-    stage.insertBefore(pgsCanvas, danmuLayer);   // 弹幕层之下
+    video.after(pgsCanvas);   // 图形字幕紧随视频，保留上层控件的绘制顺序。
     if (window.ResizeObserver) new ResizeObserver(() => { if (PgsSub.on && PgsSub.cur) pgsRender(PgsSub.cur); }).observe(stage);
     return pgsCanvas;
   }
@@ -713,7 +787,7 @@ export function createSubtitles({
     if (PgsSub.cur) pgsRender(PgsSub.cur);
   }
   return {
-    reset, renderSubMenu, loadExternalSubTracks, prefetchShareSubtitle, restoreRememberedSub,
+    reset, renderSubMenu, registerTracks, autoSubtitle, restoreRememberedSub,
     armSubtitleTap, extractEmbeddedSubtitle, subMemory, syncRotation, shiftCues
   };
 }

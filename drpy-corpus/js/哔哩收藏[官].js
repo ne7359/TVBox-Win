@@ -2,13 +2,8 @@
  * 已知问题：
  * [推荐]页面：'雷电模拟器'播放部份影片会出错，'播放器'改成'ijk' & '解码方式'改成'软解'，即可正常播放
  * 影视TV 超連結跳轉支持
- * 影视TV 弹幕支持
  * https://t.me/fongmi_offical/
  * https://github.com/FongMi/Release/tree/main/apk
- * 皮皮虾DMBox 弹幕支持
- * 设置 > 窗口预览 > 开启
- * https://t.me/pipixiawerun
- * vod_area:'bilidanmu'
  * Cookie设置
  * Cookie获取方法 https://ghproxy.net/https://raw.githubusercontent.com/UndCover/PyramidStore/main/list.md
  * Cookie设置方法1: DR-PY 后台管理界面
@@ -73,7 +68,6 @@
     lazy: async function () {
         let {input} = this;
         let ids = input.split('_');
-        let dan = 'https://api.bilibili.com/x/v1/dm/list.so?oid=' + ids[1];
         let result = {};
         let iurl = 'https://api.bilibili.com:443/x/player/playurl?avid=' + ids[0] + '&cid=' + ids[1] + '&qn=116';
         let html = await request(iurl);
@@ -107,7 +101,6 @@
         } else {
             result.contentType = '';
         }
-        result.danmaku = dan;
         return result
     },
     一级: async function () {
@@ -131,12 +124,10 @@
                 img = 'https:' + img;
             }
             let play = '';
-            let danmaku = '';
 
             play = ConvertNum(vod.play);
-            danmaku = vod.video_review;
 
-            let remark = turnDHM(vod.duration) + ' ▶' + play + ' 💬' + danmaku;
+            let remark = turnDHM(vod.duration) + ' ▶' + play;
             videos.push({
                 vod_id: aid,
                 vod_name: title,
@@ -192,7 +183,6 @@
             vod_pic: pic,
             type_name: typeName,
             vod_year: yy + mm + dd,
-            vod_area: 'bilidanmu',
             // vod_remarks: remark,
             vod_tags: 'mv',
             // vod_director: '🆙 ' + up_name + '　👥 ' + up_info.follower + '　' + relation,
@@ -200,7 +190,7 @@
                 'id': up_name + '_clicklink',
                 'name': up_name
             }) + '/]' + up_name + '[/a]' + '　👥 ' + up_info.follower + '　' + relation,
-            vod_actor: '▶' + stat.view + '　' + '💬' + stat.danmaku + '　' + '👍' + stat.like + '　' + '💰' + stat.coin + '　' + '⭐' + stat.favorite,
+            vod_actor: '▶' + stat.view + '　' + '👍' + stat.like + '　' + '💰' + stat.coin + '　' + '⭐' + stat.favorite,
             vod_content: desc
         };
         let ja = jo.pages;

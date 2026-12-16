@@ -34,7 +34,7 @@ function readJsonBody(req, res, cb) {
     用于保护代理抓取与后端管理接口，防止用户浏览器里的任意网页借网关探测外网/内网。 */
 function isLocalRequest(req) {
   const origin = req.headers.origin;
-  if (!origin) return true;
+  if (!origin || origin === 'tvbox://app') return true;
   try {
     const u = new URL(origin);
     return u.hostname === '127.0.0.1' || u.hostname === 'localhost' || u.hostname === '::1';

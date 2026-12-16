@@ -158,7 +158,7 @@ function renderSourceMenu() {
           state.activeIdx = store.getActiveSourceIdx();
           renderSourceMenu();
           if (state.sources.length) selectSource(state.activeIdx);
-          else { state.config = null; state.site = null; updateSourcePill(); renderSiteMenu(); showNoSourceUI(); }
+          else { state.srcLoadGen++; state.siteLoadGen++; state.config = null; state.site = null; updateSourcePill(); renderSiteMenu(); showNoSourceUI(); }
         }
       }, '✕')
     ));
@@ -186,10 +186,22 @@ function updateSourcePill() {
 }
 
 function selectSource(idx, opts = {}) {
+  // 同源刷新不清空原站点。若当前页失败，等配置更新完成后再重试该页。
+  if (state.site && state.config && state.config.sourceUrl === state.sources[idx]?.url) {
+    const gen = state.siteLoadGen;
+    const retry = !!$('#homeNotice .site-error');
+    return loadActiveSource(opts).then(ok => {
+      if (ok && retry && state.view === 'home' && gen === state.siteLoadGen) retryCurrentPage();
+      return ok;
+    });
+  }
+  state.siteLoadGen++;
+  state.loadingHome = false;
   state.activeIdx = idx;
   store.setActiveSourceIdx(idx);
   store.setActiveSiteKey('');
   state.site = null;
+  state.config = null;
   renderSourceMenu();
   if (state.view !== 'home') switchView('home');   // 切源后回到首页视图，让变化可见
   return loadActiveSource(opts);
@@ -237,6 +249,7 @@ function showSourceErrorUI(src, msg) {
 async function loadActiveSource(opts = {}) {
   const src = state.sources[state.activeIdx];
   if (!src) {
+    state.srcLoadGen++;
     state.config = null;
     updateSourcePill();
     renderSiteMenu();
@@ -532,7 +545,6 @@ async function loadSiteHome(retried) {
     if (data.error) throw new Error(data.error);
     state.classes = data.class || [];
     state.filters = data.filters || {};
-    state._siteErrStreak = null;   // 加载成功：连败计数清零，下次失败重新起算
     renderCategoryBar();
     renderFilterPanel();
     spotlight.load(data.list || [], state.site, state.config.sourceUrl);
@@ -541,7 +553,7 @@ async function loadSiteHome(retried) {
     setViewTitle('');
   } catch (e) {
     if (gen !== state.siteLoadGen) return;
-    const msg = e.message || String(e);
+    const msg = e.name === 'AbortError' ? '站点请求超时' : e.message || String(e);
     // 引擎未就绪（无缓存可用的冷启动）→ 提示并等待上线后自动重试
     if (/backend unreachable|引擎启动中/i.test(msg)) {
       renderEngineBootingCard(gen);
@@ -649,8 +661,8 @@ async function loadCategory(tid, tidName, extend, append = false) {
     if (Object.keys(state.extend).length) body.extend = state.extend;
     const data = await spiderCall(state.site, 'category', body, state.config.sourceUrl, 45000);
     if (gen !== state.siteLoadGen) return;
+    if (data.error) throw new Error(data.error);
     state.pagecount = data.pagecount || 1;
-    state._siteErrStreak = null;   // 加载成功：连败计数清零，下次失败重新起算
     if (!append) {
       $('#homeGridHost').innerHTML = '';
       renderVideoCards(data.list || [], $('#homeGridHost'), true);
@@ -695,31 +707,23 @@ function renderSiteError(msg) {
   $('#homeGridHost').innerHTML = '';
   const host = $('#homeNotice');
   host.innerHTML = '';
-  // 连接被远端中断/超时类错误：多为网络瞬断（本机代理/TUN 开启时常见），
-  // 引擎层已自动重试仍失败才会走到这里——提示「重试可愈」而非「站点不可用」。
-  // 同站点同错误连续失败 ≥2 次（手动重试过仍失败）→ 升级为出口过滤指引：
-  // 这类站点按 IP 过滤非家宽出口（实测玩偶系 333291/666291/muoua 全家），
-  // TUN 把非 CN 域名连同真实 IP 连接一起路由进境外节点，任何重试都无效，
-  // 只有代理侧按域名 DIRECT 直连（家宽出口）或关 TUN 才能恢复
-  const transient = /socket hang up|ECONNRESET|ETIMEDOUT|ECONNREFUSED|请求超时|time[\s-]?out/i.test(String(msg || ''));
-  const sk = state.site && state.site.key;
-  const st = state._siteErrStreak || (state._siteErrStreak = {});
-  if (st.key === sk && st.msg === msg) st.count++; else Object.assign(st, { key: sk, msg, count: 1 });
-  const persistent = transient && st.count >= 2;
-  const hint = !transient ? ''
-    : persistent
-      ? '连接被对方接受后立即断开，已自动+手动多次重试仍失败——这不是站点挂了，而是本机代理/TUN 把该站点路由到了境外节点，站点拒绝非家宽出口。请在 Clash 中为该站点的域名添加直连规则（如 DOMAIN-SUFFIX,域名,DIRECT，置于规则列表靠前位置），或临时关闭 TUN 模式后重试；'
-      : '多为网络瞬断（本机代理/TUN 开启时常见），点「重试」通常即可恢复；';
+  const transient = /socket hang up|ECONN|超时|time[\s-]?out|fetch failed|network/i.test(msg || '');
+  const hint = transient ? '连接超时或被中断，请先重试。' : '';
   host.append(el('div', { class: 'site-error' },
     el('div', { class: 'se-title' }, `「${state.site.name || state.site.key}」加载失败`),
     el('div', { class: 'se-desc' }, `${msg || '未知错误'}。${hint}该站点可能暂时不可用，可尝试切换其他站点。`),
     el('div', { class: 'row' },
-      el('button', { class: 'btn', onclick: () => loadSiteHome() }, '重试'),
+      el('button', { class: 'btn', onclick: retryCurrentPage }, '重试'),
+      el('button', { class: 'btn', onclick: () => selectSource(state.activeIdx, { force: true }) }, '刷新源'),
       quickSiteBtn('dkewl', '切到独播'),
       quickSiteBtn('guazi', '瓜子'),
       quickSiteBtn('豆瓣', '豆瓣')
     )
   ));
+}
+function retryCurrentPage() {
+  if (state.tid) return loadCategory(state.tid, state.tidName, state.extend);
+  return loadSiteHome();
 }
 function quickSiteBtn(kw, label) {
   return el('button', { class: 'btn sm', onclick: () => switchQuickSite(kw) }, label);
@@ -892,7 +896,7 @@ renderSiteMenu();
 (async function scheduleSvc() {
   clearTimeout(svcTimer);
   try { await pollService(); } catch (e) {}
-  svcTimer = setTimeout(scheduleSvc, svcFast ? 1000 : 5000);
+  svcTimer = setTimeout(scheduleSvc, document.hidden ? 30000 : svcFast ? 1000 : 5000);
 })();
 
 // 立即加载源（不等待引擎）：源配置有本地缓存秒开；站点内容请求由网关
@@ -909,6 +913,28 @@ async function bootstrapSource() {
   }
 }
 bootstrapSource();
+
+// 托盘驻留和系统睡眠后 /health 正常也不代表站点会话仍然可用。
+let inactiveSince = null, lastWake = 0;
+function wakeSource(online = false) {
+  if (document.hidden) return;
+  const now = Date.now();
+  const idle = inactiveSince != null && now - inactiveSince >= 10 * 60e3;
+  inactiveSince = null;
+  if ((!idle && !online) || now - lastWake < 5000) return;
+  lastWake = now;
+  pollService();
+  if (!state.sources.length) return;
+  if (!state.site || !state.config) return bootstrapSource();
+  if (state.view === 'home' && $('#homeNotice .site-error')) return retryCurrentPage();
+  // 只预热当前站点。后台更新失败时保留已有列表、搜索结果、分类和滚动位置。
+  if (!state.loadingHome) spiderCall(state.site, 'init', {}, state.config.sourceUrl, 15000).catch(() => {});
+}
+function noteInactive() { inactiveSince ??= Date.now(); }
+document.addEventListener('visibilitychange', () => document.hidden ? noteInactive() : wakeSource());
+window.addEventListener('blur', noteInactive);
+window.addEventListener('focus', () => wakeSource());
+window.addEventListener('online', () => wakeSource(true));
 
 // ===================== 源自动更新 =====================
 // 每 60 秒检查一次：当前源距上次更新超过设定间隔（设置中心可调）即强制刷新。

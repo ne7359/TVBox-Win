@@ -7012,12 +7012,6 @@ function get_sign(md5) {
     return crawler(data)["X-Bogus"];
 }
 
-function getDmHtml(hostname) {
-    let htmlContent = pathLib.readFile('./douyin/danmu.html');
-    return jinja.render(htmlContent, {hostname});
-}
-
 module.exports = {
-    get_sign,
-    getDmHtml
+    get_sign
 };

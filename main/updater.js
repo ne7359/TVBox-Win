@@ -6,6 +6,7 @@
  * 策略：发现新版本 → 后台静默下载 → 退出时自动安装（autoInstallOnAppQuit），
  *       用户也可在设置页/托盘手动触发「重启立即安装」。
  */
+const {handleApp}=require('./protocol');
 const { app, ipcMain, BrowserWindow, Notification } = require('electron');
 
 let autoUpdater = null;
@@ -74,9 +75,9 @@ function init(opts = {}) {
   trayGetter = opts.getTray || null;
   logFn = opts.log || logFn;
   // IPC：设置页（renderer/settings.js）经 preload 调用
-  ipcMain.handle('app:update-state', () => state);
-  ipcMain.handle('app:update-check', () => check(false));
-  ipcMain.handle('app:update-install', () => install());
+  handleApp(ipcMain,'app:update-state', () => state);
+  handleApp(ipcMain,'app:update-check', () => check(false));
+  handleApp(ipcMain,'app:update-install', () => install());
 
   if (!isSupported()) {
     setState({ status: 'unsupported', message: '当前为绿色版/开发模式，自动更新不可用' });
@@ -121,4 +122,9 @@ function init(opts = {}) {
   }
 }
 
-module.exports = { init, check, install, state: () => state };
+// 安装器正在接管升级。退出时不能再次启动后台已经下载的安装包。
+function skipInstallOnQuit() {
+  if (autoUpdater) autoUpdater.autoInstallOnAppQuit = false;
+}
+
+module.exports = { init, check, install, skipInstallOnQuit, state: () => state };

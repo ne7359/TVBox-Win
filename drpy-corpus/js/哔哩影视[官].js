@@ -1,5 +1,4 @@
 /**
- * 影视TV 弹幕支持
  * https://t.me/fongmi_offical/
  * https://github.com/FongMi/Release/tree/main/apk
  * Cookie设置
@@ -163,7 +162,7 @@
         let dec = jo["evaluate"];
         let remark = jo["new_ep"]["desc"];
         let stat = jo["stat"];
-        let status = "弹幕: " + zh(stat["danmakus"]) + "　点赞: " + zh(stat["likes"]) + "　投币: " + zh(stat["coins"]) + "　追番追剧: " + zh(stat["favorites"]);
+        let status = "点赞: " + zh(stat["likes"]) + "　投币: " + zh(stat["coins"]) + "　追番追剧: " + zh(stat["favorites"]);
         let score = jo.hasOwnProperty("rating") ? "评分: " + jo["rating"]["score"] + "　" + jo["subtitle"] : "暂无评分" + "　" + jo["subtitle"];
         let vod = {
             vod_id: id,
@@ -247,7 +246,6 @@
             }
         } else {
             let ids = input.split("_");
-            let dan = 'https://api.bilibili.com/x/v1/dm/list.so?oid=' + ids[1];
             let result = {};
             let url = "https://api.bilibili.com/pgc/player/web/playurl?qn=116&ep_id=" + ids[0] + "&cid=" + ids[1];
             rule.headers.Cookie = ENV.get('bili_cookie');
@@ -285,7 +283,6 @@
                     result["header"]["Cookie"] = rule.headers.Cookie
                 }
                 result["contentType"] = "video/x-flv";
-                result["danmaku"] = dan;
                 input = result
             }
         }

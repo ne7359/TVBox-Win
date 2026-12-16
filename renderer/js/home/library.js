@@ -11,13 +11,13 @@ export function initLibrary({ state, cards, currentSites, switchView, selectSour
   // ===================== 收藏视图 =====================
   function updateBadges() {
     $('#favBadge').textContent = store.getFavorites().length;
-    $('#historyBadge').textContent = store.getHistory().length;
+    $('#historyBadge').textContent = store.getHistoryGroups().length;
     for (const badge of $$('.sidebar .nav-badge')) badge.hidden = badge.textContent === '0';
   }
 
   function renderShelf() {
     const host = $('#recentShelf');
-    const history = store.getHistory();
+    const history = store.getHistoryGroups().map(group => group.records[0]);
     const fav = store.getFavorites();
     host.replaceChildren();
     const groups = [
@@ -169,42 +169,87 @@ export function initLibrary({ state, cards, currentSites, switchView, selectSour
   function resumeFromHistory(item) { return openSaved(item, item); }
 
   // ===================== 历史视图 =====================
+  function refreshHistory() {
+    renderHistory();
+    updateBadges();
+    renderShelf();
+    store.broadcast('history-updated', {});
+  }
+
+  function progressLabel(h) {
+    return '看到 ' + fmtTime(h.currentTime) + (h.duration ? ' / ' + fmtTime(h.duration) : '');
+  }
+
+  function episodeRow(h) {
+    const label = [h.epName, h.siteName || h.siteKey, h.lineName].filter(Boolean).join(' · ');
+    return el('div', { class: 'h-episode' },
+      el('button', { class: 'h-resume', title: label, onclick: () => resumeFromHistory(h) },
+        el('span', { class: 'ellipsis' }, label),
+        el('span', { class: 'muted' }, progressLabel(h))),
+      el('button', {
+        class: 'icon-btn', title: '删除此条分集记录', 'aria-label': '删除记录 ' + label,
+        onclick: () => { if (store.removeHistoryItem(h)) refreshHistory(); }
+      }, '✕'));
+  }
+
   function renderHistory() {
     const host = $('#historyHost');
     const q = $('#historyQuery').value.trim().toLowerCase();
-    const list = store.getHistory().flatMap(h => [h, ...(h.episodes || [])]).filter(h => [h.vodName, h.siteName, h.epName].join(' ').toLowerCase().includes(q)).sort((a, b) => b.updatedAt - a.updatedAt);
-    $('#historyCount').textContent = `共 ${list.length} 条`;
-    host.innerHTML = '';
+    const list = [];
+    for (const group of store.getHistoryGroups()) {
+      // 搜索旧集数时直接续播命中的一集，清空搜索后回到最近进度。
+      const h = q ? group.records.find(item =>
+        [item.vodName, item.siteName, item.epName, item.lineName].join(' ').toLowerCase().includes(q)
+      ) : group.records[0];
+      if (h) list.push({ ...group, h });
+    }
+    if (q) list.sort((a, b) => b.h.updatedAt - a.h.updatedAt);
+    $('#historyCount').textContent = `共 ${list.length} 部`;
+    host.replaceChildren();
     if (!list.length) {
       host.append(el('div', { class: 'empty' },
         el('div', { class: 'empty-icon', html: I.clock }),
-        el('div', { class: 'empty-title' }, '暂无播放记录'),
-        el('div', { class: 'empty-desc' }, '开始观影后，播放进度会自动记录在这里，随时续播。')));
+        el('div', { class: 'empty-title' }, q ? '没有匹配的播放记录' : '暂无播放记录'),
+        el('div', { class: 'empty-desc' }, q ? '换个片名、来源或集数试试。' : '开始观影后，播放进度会自动记录在这里，随时续播。')));
       return;
     }
     let day = '';
-    for (const h of list) {
+    for (const { h, key, records } of list) {
       const next = new Date(h.updatedAt).toLocaleDateString();
       if (day !== next) { day = next; host.append(el('h3', { class: 'h-day' }, day)); }
       const pct = h.duration ? Math.min(100, Math.round((h.currentTime / h.duration) * 100)) : 0;
+      const multiple = records.length > 1;
+      const group = el('div', { class: 'h-group' });
+      const toggle = multiple && el('button', { class: 'btn sm h-toggle', 'aria-expanded': 'false', onclick: () => {
+        const panel = group.querySelector('.h-episodes');
+        if (panel) panel.remove();
+        else group.append(el('div', { class: 'h-episodes' }, records.map(episodeRow)));
+        toggle.setAttribute('aria-expanded', String(!panel));
+        toggle.textContent = panel ? '分集记录' : '收起记录';
+      } }, '分集记录');
       const row = el('div', { class: 'h-item' },
         el('div', { class: 'h-poster' }, (() => { const img = document.createElement('img'); img.loading = 'lazy'; img.src = h.vodPic || ''; attachImgFade(img); return img; })()),
         el('div', { class: 'h-info' },
           el('div', { class: 'h-name ellipsis' }, h.vodName || h.vodId),
           el('div', { class: 'h-meta' },
-            `${h.siteName || h.siteKey || ''} · ${h.lineName || '线路?'} · ${h.epName || ''} · 看到 ${fmtTime(h.currentTime)}${h.duration ? ' / ' + fmtTime(h.duration) : ''} · ${fmtWhen(h.updatedAt)}`),
+            [h.siteName || h.siteKey, h.lineName, h.epName, progressLabel(h), fmtWhen(h.updatedAt)].filter(Boolean).join(' · ')),
           el('div', { class: 'h-bar' }, el('i', { style: { width: pct + '%' } }))
         ),
         el('div', { class: 'h-actions' },
-          el('button', { class: 'btn sm primary', onclick: (e) => { e.stopPropagation(); resumeFromHistory(h); } }, '续播'),
+          toggle,
+          el('button', { class: 'btn sm primary', onclick: () => resumeFromHistory(h) }, '续播'),
           el('button', {
-            class: 'icon-btn', title: '删除',
-            onclick: (e) => { e.stopPropagation(); store.removeHistoryItem(h); renderHistory(); updateBadges(); }
+            class: 'icon-btn', title: multiple ? '删除整部播放历史' : '删除播放记录',
+            onclick: () => {
+              if (multiple && !confirm(`删除《${h.vodName || h.vodId}》的全部 ${records.length} 条播放记录？`)) return;
+              if (multiple ? store.removeHistoryGroup(key) : store.removeHistoryItem(h)) refreshHistory();
+            }
           }, '✕')
         )
       );
-      row.addEventListener('click', () => resumeFromHistory(h));
-      host.append(row);
+      row.addEventListener('click', e => { if (!e.target.closest('button')) resumeFromHistory(h); });
+      group.append(row);
+      host.append(group);
     }
   }
 
@@ -212,8 +257,7 @@ export function initLibrary({ state, cards, currentSites, switchView, selectSour
     if (!store.getHistory().length) return;
     if (confirm('确定清空全部播放历史？')) {
       if (!store.clearHistory()) return;
-      renderHistory();
-      updateBadges();
+      refreshHistory();
       toast('已清空播放历史', 'ok');
     }
   });
