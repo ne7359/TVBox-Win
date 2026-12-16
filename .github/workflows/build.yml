@@ -30,6 +30,11 @@ jobs:
       - name: Run tests
         run: npm test
 
+      # libmpv 原生宿主（TVBoxPlayer.exe + libmpv-2.dll）须在打包前构建，
+      # 普通构建直接调 electron-builder 不会触发 predist 钩子
+      - name: Build libmpv native host
+        run: npm run build:native
+
       # 普通推送/手动触发：只打包，产物在 Artifacts 下载
       - name: Build Windows installer and portable exe
         if: github.ref_type != 'tag'
