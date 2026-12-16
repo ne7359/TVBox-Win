@@ -186,7 +186,7 @@ button { font-family: inherit; }
 /* 左侧栏默认隐藏，点左上角 QTM影视 滑出（浮层，不挤压主区） */
 #brandToggle { cursor: pointer; -webkit-app-region: no-drag; user-select: none; }
 .sidebar {
-  position: fixed; left: 0; top: var(--tbh); bottom: 0; z-index: 80;
+  position: fixed; left: 0; top: var(--tbh); bottom: 0; z-index: 80; padding-top: 30px;
   box-shadow: var(--shadow-2, 4px 0 24px rgba(0,0,0,.35));
   transition: transform 0.25s ease;
 }
