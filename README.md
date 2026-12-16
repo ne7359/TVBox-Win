@@ -2,6 +2,7 @@
 
 > 本项目 fork 自开源项目 [2efeng/TVBox_Win](https://github.com/2efeng/TVBox_Win)，在其基础上定制以便适合自己喜欢的 QTM影视界面与功能；更新与发布在本仓库供自用 [ne7359/TVBox-Win](https://github.com/ne7359/TVBox-Win)。
 
+## 在此感谢2efeng开源，使我能享受这个视频播放器
 基于 **Electron** 的原生 Windows 桌面影视聚合播放器：内置 libmpv 和独立解析引擎，
 提供三套可切换的布局和独立配色，支持 TVBox 订阅源、网盘直链解析、多音轨播放、硬件解码和多种字幕格式。**网关与引擎均由本机运行。** 在线内容、字幕服务和更新需要网络连接。
 
