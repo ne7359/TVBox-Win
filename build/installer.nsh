@@ -53,18 +53,28 @@ Var TvboxPending
 ; electron-builder 26 的 installSection.nsh 在 UAC 内层进程跳过
 ; CHECK_APP_RUNNING。独立的安装节保证这一路径也会在旧卸载器之前保护数据。
 ; v1.6.1/1.6.2 的卸载器自身有路径错误，必须让它看到旧目录下已无 data。
+!macro customCheckAppRunning
+  !ifdef BUILD_UNINSTALLER
+    Call un.TvboxEnsureClosed
+  !endif
+!macroend
+
 !macro customHeader
   !ifndef BUILD_UNINSTALLER
     Var TvboxOld
     Var TvboxOther
+  !endif
+  !include "${BUILD_RESOURCES_DIR}\running-app.nsh"
+  !ifndef BUILD_UNINSTALLER
     Section "-TVBoxDataProtection"
       ; 静默的整机升级在后面的主安装节里提权，非管理员外层不得移动目录。
       ${If} $installMode != "all"
       ${OrIf} ${UAC_IsAdmin}
         ReadRegStr $TvboxOld SHELL_CONTEXT "${INSTALL_REGISTRY_KEY}" "InstallLocation"
+        StrCpy $TvboxOther ""
         ${If} $installMode == "all"
-          ; 整机安装还会卸载 HKCU 中登记的版本。不能把两份数据混在一起。
           ReadRegStr $TvboxOther HKCU "${INSTALL_REGISTRY_KEY}" "InstallLocation"
+          ; 整机安装还会卸载 HKCU 中登记的版本。不能把两份数据混在一起。
           ${If} $TvboxOther != ""
           ${AndIf} ${FileExists} "$TvboxOther\data\*.*"
             ${If} $TvboxOld != ""
@@ -72,26 +82,23 @@ Var TvboxPending
             ${AndIf} ${FileExists} "$TvboxOld\data\*.*"
               !insertmacro TVBOX_ABORT "同时发现两个版本的数据目录，请分别备份后再升级。$\r$\n$TvboxOld\data$\r$\n$TvboxOther\data"
             ${EndIf}
+            ; 优先备份有数据的目录，同时保留另一份安装的检测路径。
+            Push "$TvboxOld"
             StrCpy $TvboxOld "$TvboxOther"
+            Pop $TvboxOther
           ${EndIf}
         ${EndIf}
         ${If} $TvboxOld != ""
         ${AndIf} ${FileExists} "$TvboxOld\${UNINSTALL_FILENAME}"
         ${AndIf} ${FileExists} "$TvboxOld\data\*.*"
-          ${If} $TvboxOld != $INSTDIR
-          ${AndIf} ${FileExists} "$INSTDIR\data\*.*"
-            !insertmacro TVBOX_ABORT "新旧安装位置都有数据。请先选择原安装目录 $TvboxOld 进行升级。"
-          ${EndIf}
-          ; 在挪动目录前让用户正常退出，避免运行中的应用又创建 data。
-          ${Do}
-            ${nsProcess::FindProcess} "${APP_EXECUTABLE_FILENAME}" $R0
-            ${nsProcess::Unload}
-            ${If} $R0 != 0
-              ${Break}
-            ${EndIf}
-            MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "检测到 TVBox Win 正在运行。请从系统托盘选择「退出」后重试。" /SD IDCANCEL IDRETRY +2
-            Quit
-          ${Loop}
+        ${AndIf} $TvboxOld != $INSTDIR
+        ${AndIf} ${FileExists} "$INSTDIR\data\*.*"
+          !insertmacro TVBOX_ABORT "新旧安装位置都有数据。请先选择原安装目录 $TvboxOld 进行升级。"
+        ${EndIf}
+        ; 先排除目录冲突，用户同意并完成退出后才开始备份和旧版卸载。
+        Call TvboxEnsureClosed
+        ${If} $TvboxOld != ""
+        ${AndIf} ${FileExists} "$TvboxOld\${UNINSTALL_FILENAME}"
           !insertmacro TVBOX_BACKUP_DATA "$TvboxOld"
         ${EndIf}
       ${EndIf}

@@ -8,7 +8,7 @@ test('高频推流和健康检查按时间窗口合并，不保留带有签名�
   const sink = compactBackendLog(line => lines.push(line), () => now);
   for (let i = 0; i < 100; i++) {
     const reqId = 'req-' + i;
-    sink.line(JSON.stringify({ reqId, time: now, req: { url: '/spider/muou/proxy/baidu/privatevalue?pst=privatevalue' } }));
+    sink.line(JSON.stringify({ reqId, time: now, req: { url: '/spider/muou/' + (i % 2 ? '3/' : '') + 'proxy/baidu/privatevalue?pst=privatevalue' } }));
     now += 500;
     sink.line(JSON.stringify({ reqId, time: now, res: { statusCode: 206 }, msg: i === 5 ? 'stream closed prematurely' : 'request completed' }));
   }
@@ -33,6 +33,9 @@ test('播放日志只保留允许的字段和数字，丢弃直链、异常正�
     pan: true, headers: { Cookie: 'privatevalue' }, readyMs: 1599.7, msg: 'raw', url: 'unknown', mediaMs: NaN }, '1.6.6');
   assert.deepEqual(d, { version: '1.6.6', event: 'play_ok', session: 'test', durationMs: 1300, stage: 'buffer', pan: true, readyMs: 1600 });
   assert(!redact('ffmpeg http://127.0.0.1/video?pst=privatevalue').includes('privatevalue'));
+  assert(!redact('/spider/muou/3/proxy/baidu/privatevalue').includes('privatevalue'));
+  assert.deepEqual(playbackLog({ event: 'audio_decoded', audioBytes: 512, audio: 'privatevalue' }, 'test'),
+    { version: 'test', event: 'audio_decoded', audioBytes: 512 });
   assert(!redact('Cookie: privatevalue').includes('privatevalue'));
 });
 

@@ -1,8 +1,8 @@
 // 可选端到端媒体测试。没有系统 FFmpeg 时由应用的组件模块在独立临时目录准备。
-// 只使用合成音视频、字幕及回环 HTTP 请求。
+// 只使用合成音视频、字幕及内部管道请求。
 const fs = require('fs'), path = require('path'), os = require('os'), http = require('http'), assert = require('assert/strict'), cp = require('child_process'), { once } = require('events');
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tvbox-media-'));
-const listen = async server => { server.listen(0, '127.0.0.1'); await once(server, 'listening'); return server.address().port };
+const {listen,fetch,base:gateway}=require('./pipe-fixture.cjs');
 let panRequests = 0;
 const origin = http.createServer((req, res) => {
  if (req.url.startsWith('/spider/')) panRequests++;
@@ -17,7 +17,7 @@ const origin = http.createServer((req, res) => {
  res.end(buf.subarray(s, e + 1));
 });
 (async() => {
-const port = await listen(origin); process.env.TVBOX_WIN_PORT = process.env.TVBOX_WIN_BACKEND_PORT = String(port); process.env.TVBOX_PRELOAD_AUTOSTART = '0';
+const backend=await listen(origin); process.env.TVBOX_PRELOAD_AUTOSTART = '0';
 const component = require('../main/ffmpeg')(() => dir);
 let ff = await component.ensure();
 console.log('component', component.status);
@@ -29,10 +29,12 @@ make('-i', 'sample.mkv', '-map', '0:v', '-map', '0:a:1', '-map', '0:s:0', '-c', 
 make('-i', 'sample.mkv', '-map', '0', '-c', 'copy', '-c:s', 'ass', 'ass.mkv');
 make('-i', 'sample.mkv', '-map', '0:v', '-map', '0:a', '-c', 'copy', '-movflags', '+faststart', 'mixed.mp4');
 make('-i', 'sample.mp4', '-sn', '-c', 'copy', '-f', 'hls', '-hls_time', '2', 'sample.m3u8');
+// 用小画面长片覆盖真实的 18 分 41 秒续播位置，验证没有从头扫描整个文件。
+make('-f', 'lavfi', '-i', 'color=c=navy:size=192x108:rate=12:duration=1160', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=1160', '-c:v', 'libx264', '-threads', '2', '-preset', 'ultrafast', '-g', '48', '-ar', '48000', '-ac', '2', '-c:a', 'eac3', '-b:a', '128k', 'long.mkv');
 const gw = require('../main/server');
-const bound = await gw.startServer({ dataRoot: dir });
-const base = 'http://127.0.0.1:' + bound + '/api/';
-const url = ext => encodeURIComponent('http://127.0.0.1:' + port + '/sample.' + ext);
+await gw.startServer({dataRoot:dir});
+const base = gateway + '/api/';
+const url = ext => encodeURIComponent(backend + '/sample.' + ext);
 const fetch0 = async (route, options) => fetch(base + route, { signal: AbortSignal.timeout(10000), ...options });
 try {
  for (const ext of ['mkv', 'mp4']) {
@@ -58,7 +60,7 @@ try {
   }
  }
  // 模拟实际网盘原画，播放后才开启字幕，必须可以从现有 Range 缓存回放。
- const pan = 'http://127.0.0.1:' + bound + '/spider/test/proxy/baidu/';
+ const pan = gateway + '/spider/test/proxy/baidu/';
  for (const file of ['sample.mkv', 'ass.mkv']) {
    const raw = pan + file;
    const target = encodeURIComponent(raw);
@@ -102,7 +104,7 @@ try {
    assert(!selected.equals(original), '测试文件缺少第二音轨');
    assert.equal(selected.length, original.length);
    const raw = encodeURIComponent(pan + file);
-   const direct = encodeURIComponent('http://127.0.0.1:' + port + '/' + file);
+   const direct = encodeURIComponent(backend + '/' + file);
    for (const [source, index] of [[raw, 1], [raw, 1], [raw, null], [direct, 1], [direct, null]]) {
      const route = 'stream?url=' + source + (index == null ? '' : '&audio_track=' + index);
      const response = await fetch0(route, { headers: { range: 'bytes=0-' } });
@@ -137,8 +139,20 @@ try {
   console.log('PCM', ss, r.status, r.headers.get('content-type'), audio.length, 'bytes'); assert(audio.length >= (4.8 - ss) * 192000); assert(audio.some(b => b !== 0));
  }
 } finally { gw.stopServer(); }
+make('-f','lavfi','-i','testsrc2=size=512x288:rate=24:duration=152',
+ '-f','lavfi','-i','anullsrc=channel_layout=stereo:sample_rate=48000:duration=152',
+ '-c:v','libx264','-preset','ultrafast','-threads','3','-g','48','-c:a','aac','-movflags','+faststart','seek-long.mp4');
+cp.execFileSync(process.execPath,[path.resolve(__dirname,'seek-delay.cjs'),path.join(dir,'seek-long.mp4')],{
+  env:{...process.env,TVBOX_WIN_BACKEND_PORT:'',TVBOX_WIN_PORT:''},stdio:'inherit',windowsHide:true,timeout:25000
+});
+for (const name of ['sample.mp4','sample.m3u8']) {
+ cp.execFileSync(process.execPath,[path.resolve(__dirname,'native.cjs'),path.join(dir,name)],{
+  env:{...process.env,TVBOX_WIN_BACKEND_PORT:'',TVBOX_WIN_PORT:''},stdio:'inherit',windowsHide:true,timeout:18000
+ });
+}
 cp.execFileSync(process.execPath, [path.resolve(__dirname, '../scripts/smoke.js')], {
- env: { ...process.env, TVBOX_TEST_MEDIA: path.join(dir, 'sample.mp4') },
+ env: { ...process.env, Path: path.dirname(ff) + path.delimiter + process.env.PATH,
+   TVBOX_TEST_NATIVE: path.join(dir, 'sample.mkv'), TVBOX_TEST_MEDIA: path.join(dir, 'sample.mp4'), TVBOX_TEST_MKV: path.join(dir, 'long.mkv') },
  stdio: 'inherit', windowsHide: true, timeout: 55000
 });
 })().catch(e => { console.error(e); process.exitCode = 1 }).finally(() => {

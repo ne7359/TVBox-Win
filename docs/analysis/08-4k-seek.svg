@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="430" viewBox="0 0 1040 430" role="img" aria-labelledby="name description">
+<title id="name">4K 进度条定位等待时间对比</title><desc id="description">左侧为夸克，右侧为 UC TV；每一侧的旧版与新版均使用同一段视频。柱子越短，等待越短。</desc>
+<rect width="1040" height="430" rx="16" fill="#f6f8fc"/><g font-family="Segoe UI,Microsoft YaHei,sans-serif" fill="#122c43">
+<text x="36" y="44" font-size="25" font-weight="700">拖动到目标画面的等待时间</text>
+<rect x="734" y="30" width="22" height="10" rx="3" fill="#9E5934"/>
+<text x="765" y="42" font-size="16" >v1.7.2</text>
+<rect x="875" y="30" width="22" height="10" rx="3" fill="#047861"/>
+<text x="907" y="42" font-size="16" >v1.7.3</text>
+<text x="36" y="73" font-size="15" fill="#465e72">单位为秒，越短越好。两组使用不同片源，按各自的刻度比较新旧版本。</text>
+<text x="36" y="118" font-size="20" font-weight="600">夸克 · 4K 原文件</text>
+<text x="36" y="176" font-size="16" >27%</text>
+<rect x="91" y="152" width="154.9188888888889" height="14" rx="3" fill="#9E5934"/>
+<text x="255.9188888888889" y="165" font-size="15" fill="#9E5934" font-weight="600">8.32</text>
+<rect x="91" y="178" width="26.13" height="14" rx="3" fill="#047861"/>
+<text x="127.13" y="191" font-size="15" fill="#047861" font-weight="600">1.40</text>
+<text x="36" y="253" font-size="16" >72%</text>
+<rect x="91" y="229" width="310.15416666666664" height="14" rx="3" fill="#9E5934"/>
+<text x="411.15416666666664" y="242" font-size="15" fill="#9E5934" font-weight="600">16.67</text>
+<rect x="91" y="255" width="19.690555555555555" height="14" rx="3" fill="#047861"/>
+<text x="120.69055555555556" y="268" font-size="15" fill="#047861" font-weight="600">1.06</text>
+<text x="36" y="330" font-size="16" >15%</text>
+<rect x="91" y="306" width="136.97777777777776" height="14" rx="3" fill="#9E5934"/>
+<text x="237.97777777777776" y="319" font-size="15" fill="#9E5934" font-weight="600">7.36</text>
+<rect x="91" y="332" width="7.984166666666667" height="14" rx="3" fill="#047861"/>
+<text x="108.98416666666667" y="345" font-size="15" fill="#047861" font-weight="600">0.43</text>
+<text x="36" y="397" font-size="18" font-weight="600">平均 10.78 秒 → 0.96 秒</text>
+<text x="544" y="118" font-size="20" font-weight="600">UC TV · 4K 播放流</text>
+<text x="544" y="176" font-size="16" >27%</text>
+<rect x="599" y="152" width="303.376" height="14" rx="3" fill="#9E5934"/>
+<text x="912.376" y="165" font-size="15" fill="#9E5934" font-weight="600">4.53</text>
+<rect x="599" y="178" width="185.38899999999998" height="14" rx="3" fill="#047861"/>
+<text x="794.389" y="191" font-size="15" fill="#047861" font-weight="600">2.77</text>
+<text x="544" y="253" font-size="16" >72%</text>
+<rect x="599" y="229" width="210.44699999999997" height="14" rx="3" fill="#9E5934"/>
+<text x="819.447" y="242" font-size="15" fill="#9E5934" font-weight="600">3.14</text>
+<rect x="599" y="255" width="129.243" height="14" rx="3" fill="#047861"/>
+<text x="738.2429999999999" y="268" font-size="15" fill="#047861" font-weight="600">1.93</text>
+<text x="544" y="330" font-size="16" >15%</text>
+<rect x="599" y="306" width="192.29000000000002" height="14" rx="3" fill="#9E5934"/>
+<text x="801.29" y="319" font-size="15" fill="#9E5934" font-weight="600">2.87</text>
+<rect x="599" y="332" width="75.241" height="14" rx="3" fill="#047861"/>
+<text x="684.241" y="345" font-size="15" fill="#047861" font-weight="600">1.12</text>
+<text x="544" y="397" font-size="18" font-weight="600">平均 3.51 秒 → 1.94 秒</text>
+</g></svg>

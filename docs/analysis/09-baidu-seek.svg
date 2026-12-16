@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1020" height="470" viewBox="0 0 1020 470" role="img" aria-labelledby="title desc"><title id="title">百度网盘 4K 原画远距离定位</title><desc id="desc">每版每个位置测三次，横条为均值，越短越快。</desc>
+<rect width="1020" height="470" rx="14" fill="#f7fafc"/><g font-family="Segoe UI,Microsoft YaHei,sans-serif" fill="#152f48">
+<text x="35" y="42" font-size="24" font-weight="700">百度 4K 原画 · 进度条定位等待</text>
+<text x="35" y="72" font-size="16" fill="#496077">横条为均值，圆点为每次实测。单位为秒，越短越快。</text>
+<rect x="668" y="31" width="22" height="12" rx="4" fill="#a4592d"/>
+<text x="699" y="44" font-size="15" >v1.7.3</text>
+<rect x="806" y="31" width="22" height="12" rx="4" fill="#007663"/>
+<text x="837" y="44" font-size="15" >v1.7.4 快速</text>
+<path d="M152 110V405" stroke="#94acbb"/>
+<text x="152" y="103" font-size="13" text-anchor="middle">0</text>
+<path d="M221 110V405" stroke="#dce4ea"/>
+<text x="221" y="103" font-size="13" text-anchor="middle">1</text>
+<path d="M290 110V405" stroke="#dce4ea"/>
+<text x="290" y="103" font-size="13" text-anchor="middle">2</text>
+<path d="M359 110V405" stroke="#dce4ea"/>
+<text x="359" y="103" font-size="13" text-anchor="middle">3</text>
+<path d="M428 110V405" stroke="#dce4ea"/>
+<text x="428" y="103" font-size="13" text-anchor="middle">4</text>
+<path d="M497 110V405" stroke="#dce4ea"/>
+<text x="497" y="103" font-size="13" text-anchor="middle">5</text>
+<path d="M566 110V405" stroke="#dce4ea"/>
+<text x="566" y="103" font-size="13" text-anchor="middle">6</text>
+<path d="M635 110V405" stroke="#dce4ea"/>
+<text x="635" y="103" font-size="13" text-anchor="middle">7</text>
+<path d="M704 110V405" stroke="#dce4ea"/>
+<text x="704" y="103" font-size="13" text-anchor="middle">8</text>
+<path d="M773 110V405" stroke="#dce4ea"/>
+<text x="773" y="103" font-size="13" text-anchor="middle">9</text>
+<path d="M842 110V405" stroke="#dce4ea"/>
+<text x="842" y="103" font-size="13" text-anchor="middle">10</text>
+<path d="M911 110V405" stroke="#dce4ea"/>
+<text x="911" y="103" font-size="13" text-anchor="middle">11</text>
+<text x="39" y="160" font-size="20" font-weight="600">27%</text>
+<text x="39" y="183" font-size="13" fill="#506575">00:39:06</text>
+<rect x="152" y="139" width="594.987" height="10" rx="4" fill="#a4592d"/>
+<circle cx="511.904" cy="144" r="6.8" stroke="#a4592d" stroke-width="2.4" fill="white"><title>5.216 秒</title></circle>
+<circle cx="874.499" cy="144" r="6.8" stroke="#a4592d" stroke-width="2.4" fill="white"><title>10.471 秒</title></circle>
+<circle cx="854.558" cy="144" r="6.8" stroke="#a4592d" stroke-width="2.4" fill="white"><title>10.182 秒</title></circle>
+<text x="975" y="150" font-size="17" fill="#a4592d" font-weight="600" text-anchor="end">8.62</text>
+<rect x="152" y="173" width="274.27500000000003" height="10" rx="4" fill="#007663"/>
+<circle cx="282.962" cy="178" r="6.8" stroke="#007663" stroke-width="2.4" fill="white"><title>1.898 秒</title></circle>
+<circle cx="611.816" cy="178" r="6.8" stroke="#007663" stroke-width="2.4" fill="white"><title>6.664 秒</title></circle>
+<circle cx="384.047" cy="178" r="6.8" stroke="#007663" stroke-width="2.4" fill="white"><title>3.363 秒</title></circle>
+<text x="975" y="184" font-size="17" fill="#007663" font-weight="600" text-anchor="end">3.98</text>
+<text x="39" y="259" font-size="20" font-weight="600">72%</text>
+<text x="39" y="282" font-size="13" fill="#506575">01:44:26</text>
+<rect x="152" y="238" width="529.5749999999999" height="10" rx="4" fill="#a4592d"/>
+<circle cx="388.256" cy="243" r="6.8" stroke="#a4592d" stroke-width="2.4" fill="white"><title>3.424 秒</title></circle>
+<circle cx="846.623" cy="243" r="6.8" stroke="#a4592d" stroke-width="2.4" fill="white"><title>10.067 秒</title></circle>
+<circle cx="809.846" cy="243" r="6.8" stroke="#a4592d" stroke-width="2.4" fill="white"><title>9.534 秒</title></circle>
+<text x="975" y="249" font-size="17" fill="#a4592d" font-weight="600" text-anchor="end">7.68</text>
+<rect x="152" y="272" width="259.14099999999996" height="10" rx="4" fill="#007663"/>
+<circle cx="271.71500000000003" cy="277" r="6.8" stroke="#007663" stroke-width="2.4" fill="white"><title>1.735 秒</title></circle>
+<circle cx="408.611" cy="277" r="6.8" stroke="#007663" stroke-width="2.4" fill="white"><title>3.719 秒</title></circle>
+<circle cx="553.097" cy="277" r="6.8" stroke="#007663" stroke-width="2.4" fill="white"><title>5.813 秒</title></circle>
+<text x="975" y="283" font-size="17" fill="#007663" font-weight="600" text-anchor="end">3.76</text>
+<text x="39" y="358" font-size="20" font-weight="600">15%</text>
+<text x="39" y="381" font-size="13" fill="#506575">00:21:47</text>
+<rect x="152" y="337" width="378.51099999999997" height="10" rx="4" fill="#a4592d"/>
+<circle cx="430.967" cy="342" r="6.8" stroke="#a4592d" stroke-width="2.4" fill="white"><title>4.043 秒</title></circle>
+<circle cx="697.8589999999999" cy="342" r="6.8" stroke="#a4592d" stroke-width="2.4" fill="white"><title>7.911 秒</title></circle>
+<circle cx="462.707" cy="342" r="6.8" stroke="#a4592d" stroke-width="2.4" fill="white"><title>4.503 秒</title></circle>
+<text x="975" y="348" font-size="17" fill="#a4592d" font-weight="600" text-anchor="end">5.49</text>
+<rect x="152" y="371" width="309.511" height="10" rx="4" fill="#007663"/>
+<circle cx="385.634" cy="376" r="6.8" stroke="#007663" stroke-width="2.4" fill="white"><title>3.386 秒</title></circle>
+<circle cx="450.49399999999997" cy="376" r="6.8" stroke="#007663" stroke-width="2.4" fill="white"><title>4.326 秒</title></circle>
+<circle cx="548.405" cy="376" r="6.8" stroke="#007663" stroke-width="2.4" fill="white"><title>5.745 秒</title></circle>
+<text x="975" y="382" font-size="17" fill="#007663" font-weight="600" text-anchor="end">4.49</text>
+<text x="35" y="442" font-size="15" >三轮共九次平均等待</text>
+<text x="219" y="443" font-size="19" font-weight="700" fill="#007663">7.26 秒 → 4.07 秒</text>
+<text x="473" y="442" font-size="15" fill="#496077">两版最大落点误差均为 76 毫秒</text>
+</g></svg>

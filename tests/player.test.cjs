@@ -99,3 +99,28 @@ test('资源和账号问题与网络超时分类，失效的分享不触发转�
   assert.equal(classify('加载配置源失败，连接/握手超时'), 'timeout');
   assert.equal(classify('Failed to fetch'), 'network');
 });
+
+test('过期直链优先按签名时限更新，只对外部源的本机端点强制解析', async () => {
+  const { linkDeadline, freshSpiderUrl } = await import('../renderer/js/player/playback-state.js');
+  const start = 1800000000000;
+  const link = 'https://example.test/file?expires=1800000120&file=sample';
+  assert.equal(linkDeadline(link, start), start + 60000);
+  assert.equal(linkDeadline('http://example.test/video?deadline=1800000120000', start), start + 60000);
+  assert.equal(linkDeadline('http://example.test/video?expire=60', start), start + 1800000);
+  assert.equal(freshSpiderUrl(link), link);
+  assert.equal(freshSpiderUrl('/api/spider/a/play'), '/api/spider/a/play');
+  const src = 'https://example.test/feed?abc=123&def=456';
+  const endpoint = freshSpiderUrl('/api/ext/spider/a/play?src=' + encodeURIComponent(src));
+  const u = new URL(endpoint, 'http://localhost');
+  assert.equal(u.searchParams.get('src'), src);
+  assert.equal(u.searchParams.get('refresh'), '1');
+  assert.equal(freshSpiderUrl(endpoint), endpoint);
+});
+
+test('原画复用解码只对支持视频编码的播放器开放', async () => {
+  const { remuxFormat } = await import('../renderer/js/player/remux.js');
+  assert.equal(remuxFormat('V_MPEG4/ISO/AVC', () => true).codec, 'avc');
+  assert.equal(remuxFormat('V_MPEGH/ISO/HEVC', type => type.includes('hvc1.1')).codec, 'hevc');
+  assert.equal(remuxFormat('V_MPEGH/ISO/HEVC', () => false), null);
+  assert.equal(remuxFormat('V_AV1', () => true), null);
+});

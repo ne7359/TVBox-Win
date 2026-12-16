@@ -4,11 +4,7 @@ const path=require('node:path'),fs=require('node:fs'),os=require('node:os'),http
 const {once}=require('node:events');
 const {setTimeout:delay}=require('node:timers/promises');
 const {profile}=require('../main/profile');
-const listen=async server=>{
-  server.listen(0,'127.0.0.1');
-  await once(server,'listening');
-  return server.address().port;
-};
+const {listen,fetch,base}=require('./pipe-fixture.cjs');
 function temp(t) {
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'tvbox-test-'));
   t.after(()=>{
@@ -61,17 +57,22 @@ test('动态绑定、连续流、缓存完整性与并发预取',{timeout:15000}
     const buf=JSON.stringify({s:'x'.repeat(bytes-8)});
     res.writeHead(200,{'content-type':'application/json'});res.write(buf.slice(0,230));res.end(buf.slice(230));
   });
-  const preferred=await listen(old),backend=await listen(stub);
+  old.listen(0,'127.0.0.1');
+  await once(old,'listening');
+  const preferred=old.address().port,backend=await listen(stub);
   process.env.TVBOX_PRELOAD_AUTOSTART='0';
   process.env.TVBOX_WIN_PORT=String(preferred);
   process.env.TVBOX_WIN_BACKEND_PORT=String(backend);
   const gw=require('../main/server');
   t.after(()=>{gw.stopServer();for(const s of [stub,old]){s.closeAllConnections();s.close();}});
-  const port=await gw.startServer({dataRoot:root});
-  assert.notEqual(port,preferred);
-  assert.equal(port,gw.getServerInfo().port);
-  const base='http://127.0.0.1:'+port;
-  const target='http://127.0.0.1:'+backend+'/media';
+  await gw.startServer({dataRoot:root});
+  assert.equal(gw.BACKEND_URL,backend);
+  for (const route of ['/danmu/auto', '/danmusearch/api/search', '/danmuput', '/js/player/danmu.js']) {
+    const retired = await fetch(base + route);
+    assert.equal(retired.status, 404, route);
+    await retired.text();
+  }
+  const target=backend+'/media';
   const post=(p,body={})=>fetch(base+p,{method:'POST',body:JSON.stringify(body),signal:AbortSignal.timeout(3500)});
   const api=n=>'/api/spider/mock/detail?n='+n;
   for(const n of [size-1,size,size+1,2200026]){

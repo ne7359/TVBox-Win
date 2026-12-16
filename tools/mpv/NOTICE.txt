@@ -1,0 +1,12 @@
+TVBox Win uses libmpv in a separate Windows x64 playback host.
+Binary distribution and build recipes
+https://github.com/shinchiro/mpv-winbuild-cmake/releases/tag/20261210
+https://github.com/shinchiro/mpv-winbuild-cmake/tree/20261210
+Archive mpv-dev-x86_64-20261210-git-afd386480c.7z
+SHA-256 9f7cb0c52e4e1297aa5ab2e33fe59273b81646a8d93b9361042d8d4c875d3af5
+
+mpv upstream source
+https://github.com/mpv-player/mpv/tree/afd386480c
+See Copyright.txt, LICENSE.GPL.txt and LICENSE.LGPL.txt for licensing information.
+TVBoxPlayer.exe source is included under native/ in app.asar.
+Windows build script is included under scripts/build-native.cjs in app.asar.

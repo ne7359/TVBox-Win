@@ -3,16 +3,27 @@ const assert = require('node:assert/strict');
 const http = require('node:http');
 const { once } = require('node:events');
 const { setTimeout: wait } = require('node:timers/promises');
+const {Readable}=require('node:stream');
+const transport=require('../lib/transport');
+delete process.env.TVBOX_WIN_PORT;
+delete process.env.TVBOX_WIN_BACKEND_PORT;
 const { rawBackendStream } = require('../main/gateway/backend-stream');
 const { handleContinuousStream } = require('../main/gateway/continuous');
-const { serverInfo } = require('../main/gateway/runtime');
 const { clearStreams, pushStreamCache } = require('../main/gateway/stream-cache');
 
 const MiB = 1024 * 1024;
-async function bind(s) {
-  s.listen(0, '127.0.0.1');
-  await once(s, 'listening');
-  return s.address().port;
+async function bind(s,origin) {
+  s.listen(transport.socketPath(origin));
+  await once(s,'listening');
+  assert.equal(typeof s.address(),'string');
+}
+function fetchFixture(url,opts) {
+  return new Promise((resolve,reject)=>{
+    transport.get(url,opts,response=>{
+      const body=Readable.toWeb(response,{strategy:{highWaterMark:1}});
+      resolve(new Response(body,{status:response.statusCode,headers:response.headers}));
+    }).once('error',reject);
+  });
 }
 async function fixture(t, serve, options = {}) {
   const calls = [];
@@ -20,21 +31,18 @@ async function fixture(t, serve, options = {}) {
     calls.push(req.headers.range);
     serve(req, res, calls.length);
   });
-  const port = await bind(upstream);
+  await bind(upstream,transport.ENGINE);
   const proxy = http.createServer((req, res) => {
     if (req.url === '/continuous') return handleContinuousStream(req, res, 'http://localhost/demo', '{}');
-    rawBackendStream(res, { port, pathWithQuery: '/media', srcHeaders: { range: req.headers.range }, ...options });
+    rawBackendStream(res, { pathWithQuery: '/media', srcHeaders: { range: req.headers.range }, ...options });
   });
-  const prior = serverInfo.port;
-  const entry = await bind(proxy);
-  serverInfo.port = entry;
+  await bind(proxy,transport.GATEWAY);
   t.after(() => {
-    serverInfo.port = prior;
     for (const s of [proxy, upstream]) { s.closeAllConnections(); s.close(); }
     clearStreams();
   });
-  const url = 'http://127.0.0.1:' + entry;
-  const read = (range, path = '/media', timeout = 3000) => fetch(url + path, {
+  const url=transport.GATEWAY;
+  const read = (range, path = '/media', timeout = 3000) => fetchFixture(url + path, {
     headers: { Range: 'bytes=' + range }, signal: AbortSignal.timeout(timeout)
   });
   return { read, calls, url };
@@ -160,7 +168,7 @@ test('取消未收到响应头的请求应立即关闭，已开始的有界分�
     setTimeout(() => res.end('defgh'), 100);
   }, { retryDelayMs: 5, stats: { record: (...e) => events.push(e) } });
   const controller = new AbortController();
-  const request = fetch(url + '/media', { headers: { Range: 'bytes=10-20' }, signal: controller.signal });
+  const request = fetchFixture(url + '/media', { headers: { Range: 'bytes=10-20' }, signal: controller.signal });
   await requested;
   controller.abort();
   await assert.rejects(request, { name: 'AbortError' });
@@ -180,4 +188,67 @@ test('分块数据出现畸形分隔符时不能保留错误前缀', async t => 
   await assert.rejects(async () => (await read('0-7')).text());
   assert.equal(await (await read('0-2')).text(), 'abc');
   assert.equal(calls.length, 2);
+});
+
+test('完整分段允许上游正常收尾，避免将延迟 end 的分段误记为提前关闭', async t => {
+  let finished = false;
+  const { read } = await fixture(t, (_req, res) => {
+    res.writeHead(206, { 'Content-Range': 'bytes 0-7/80', 'Content-Length': 8 });
+    res.once('finish', () => { finished = true; });
+    res.write('12345678');
+    setTimeout(() => res.end(), 35);
+  });
+  assert.equal(await (await read('0-7')).text(), '12345678');
+  for (let i = 0; i < 30 && !finished; i++) await wait(10);
+  assert(finished);
+});
+
+test('播放器距片尾只剩 65063121 字节时继续分段，不一次性发出超长闭区间', async t => {
+  const total = 340 * MiB;
+  const offset = total - 65063121;
+  const { read, calls } = await fixture(t, (req, res) => {
+    const [, a, b] = /bytes=(\d+)-(\d+)/.exec(req.headers.range);
+    if (b - a + 1 > 4 * MiB) return res.writeHead(400).end();
+    res.writeHead(206, { 'Content-Range': 'bytes ' + a + '-' + b + '/' + total,
+      'Content-Length': b - a + 1 }).end(Buffer.alloc(b - a + 1, 71));
+  }, { playback: 'session' });
+  const res = await read(offset + '-' + (total - 1));
+  assert.equal(res.status, 206);
+  assert.equal((await res.arrayBuffer()).byteLength, 2 * MiB);
+  assert.deepEqual(calls, ['bytes=' + offset + '-' + (offset + 2 * MiB - 1)]);
+});
+
+test('媒体正文停摆时补齐缺失的后缀且只重试一次', async t => {
+  const events = [];
+  const { read, calls } = await fixture(t, (_req, res, n) => {
+    if (n === 1) {
+      res.writeHead(206, { 'Content-Range': 'bytes 12-19/20', 'Content-Length': 8 });
+      res.write('abc');
+      return;
+    }
+    res.writeHead(206, { 'Content-Range': 'bytes 15-19/20', 'Content-Length': 5 }).end('defgh');
+  }, { playback: 'session', bodyTimeoutMs: 70, retryDelayMs: 5, stats: { record: (...e) => events.push(e) } });
+  const response = await read('12-');
+  assert.equal(await response.text(), 'abcdefgh');
+  assert.equal(calls.length, 2);
+  assert.equal(calls[1], 'bytes=15-19');
+  assert.equal(events[0][1], 'recovered');
+  assert.equal(events[0][4].resumed, true);
+  assert(events[0][4].maxGapMs >= 70);
+});
+
+test('在线程仍在填充时不向另一请求交付可能被丢弃的缓存前缀', async t => {
+  const { read, calls } = await fixture(t, (_req, res, n) => {
+    if (n === 1) {
+      res.writeHead(206, { 'Content-Range': 'bytes 0-7/20', 'Content-Length': 8 });
+      res.write('bad');
+      setTimeout(() => res.end('later'), 180);
+      return;
+    }
+    res.writeHead(206, { 'Content-Range': 'bytes 0-2/20', 'Content-Length': 3 }).end('abc');
+  });
+  const pending = await read('0-7');
+  assert.equal(await (await read('0-2')).text(), 'abc');
+  assert.equal(calls.length, 2);
+  await pending.arrayBuffer();
 });
