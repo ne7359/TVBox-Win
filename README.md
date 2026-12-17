@@ -1,6 +1,10 @@
 # QTM影视 — 影视聚合播放器 · Windows / macOS 桌面版
 
-> 本项目 fork 自开源项目 [2efeng/TVBox_Win](https://github.com/2efeng/TVBox_Win)，在其基础上定制以便适合自己喜欢的 QTM影视界面与功能；更新与发布在本仓库供自用 [ne7359/TVBox-Win](https://github.com/ne7359/TVBox-Win)。
+> 本项目 fork 自开源项目 [2efeng/TVBox_Win](https://github.com/2efeng/TVBox_Win)，
+>
+> 在其基础上定制以便适合自己喜欢的 QTM影视界面与功能；更新与发布在本仓库供自用 [ne7359/TVBox-Win](https://github.com/ne7359/TVBox-Win)。
+> 
+> https://github.com/shinchiro/mpv-winbuild-cmake
 
 ## 在此感谢2efeng开源，使我能享受这个视频播放器
 基于 **Electron** 的原生 Windows 桌面影视聚合播放器：内置 libmpv 和独立解析引擎，
