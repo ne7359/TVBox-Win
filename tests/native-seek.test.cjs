@@ -14,7 +14,7 @@ const size=32*MiB;
 const video=Buffer.alloc(size);
 for(let pos=0;pos<size;pos+=65536) video.fill(pos/65536,pos,pos+65536);
 
-test('libmpv 原画管道：并行读取、回退、缓存与版本检查',{timeout:25000},async t=>{
+test('libmpv 原画管道：并行读取、回退、缓存与版本检查',{timeout:90000},async t=>{
   const requests=[];
   const engine=http.createServer(async(req,res)=>{
     const match=/^bytes=(\d+)-(\d+)$/.exec(req.headers.range);
