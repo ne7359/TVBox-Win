@@ -1,4 +1,4 @@
-name: Build TVBox macOS Intel
+name: Build macOS Intel
 
 on:
   workflow_dispatch:
