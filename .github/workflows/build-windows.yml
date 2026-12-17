@@ -1,0 +1,48 @@
+name: Build TVBox Windows x64
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run tests
+        run: npm test
+
+      - name: Build libmpv native host
+        run: npm run build:native
+
+      - name: Build Windows installer and portable exe
+        if: github.ref_type != 'tag'
+        run: npx electron-builder --win nsis --x64 --publish never && node scripts/build-portable.js --publish never
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+
+      - name: Build and publish release
+        if: github.ref_type == 'tag'
+        run: npm run release
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: TVBox-Win-windows-x64
+          path: |
+            dist/*.exe
+          if-no-files-found: error
+          retention-days: 30
