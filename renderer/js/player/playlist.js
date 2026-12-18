@@ -5,7 +5,6 @@ import * as store from '../store.js';
 export function initPlaylist({ S, work, currentLine, currentEp, selectEp, switchLine }) {
   // ===================== 侧栏 =====================
   $('#btnPanel').addEventListener('click', () => $('#sidePanel').classList.toggle('away'));
-  $('#btnLocate').addEventListener('click', locateCurrentEp);
 
   function renderSidePanel() {
     const body = $('#sideBody');
