@@ -83,6 +83,26 @@ test('本地多仓支持相对中文路径、嵌套及部分成功，限制在�
   assert.match(result.warnings.join(), /重复/);
 });
 
+test('所选清单经符号链接或 Windows 短文件名传入时，回指根清单仍识别为循环引用', async t => {
+  const file = await fixture(t);
+  await file('片库/分类/二级.json', { urls: [
+    { name: '远程', url: 'https://example.invalid/中文.json' }, '../清单.json'
+  ] });
+  const root = await file('片库/清单.json', { store: [
+    { sourceName: '第一仓', sourceUrl: '.\\分类\\二级.json' },
+    { name: '第二仓', urls: [{ sourceUrl: 'https://example.invalid/影视.json' }] }
+  ] });
+  // 模拟 Windows 临时目录短文件名（RUNNER~1）：传入路径与 realpath 展开后的
+  // 真实路径字符串不同，子清单回指根清单时不得重复展开、串名前缀。
+  const realDir = path.dirname(path.dirname(root));
+  const linkDir = realDir + '-链接';
+  await fs.symlink(realDir, linkDir, process.platform === 'win32' ? 'junction' : 'dir');
+  t.after(() => fs.rm(linkDir, { recursive: true, force: true }));
+  const viaLink = path.join(linkDir, '片库', '清单.json');
+  const result = await previewSources({ filePaths: [viaLink] });
+  assert.deepEqual(result.sources.map(s => s.name), ['第一仓 / 远程', '第二仓 / 影视']);
+});
+
 test('多仓在线地址跟随后续跳转，保留全部线路，预览不下载 urls 叶子，直接聚合仍能加载', async t => {
   const paths = [];
   const server = http.createServer((req, res) => {
