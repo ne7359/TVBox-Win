@@ -74,13 +74,18 @@ async function previewSources({ url, filePaths }) {
   let count = 0, duplicates = 0;
   async function visit(target, label = '', depth = 0) {
     const name = label || fallbackName(target);
-    const id = target.url || target.file;
+    const id = target.url || path.resolve(target.file);
     if (visited.has(id)) { duplicates++; return []; }
     if (depth > 4) throw Error('多仓嵌套超过 4 层');
     if (visited.size >= MAX_DOCUMENTS) throw Error('一次最多解析 64 份清单或本地文件');
     visited.add(id);
     const doc = target.url ? await fetchConfigDocument(target.url, signal) : await readFile(target, budget);
     if (doc.base) visited.add(remoteConfigUrl(doc.base));
+    // readFile 返回 realpath 展开后的真实路径。所选文件路径可能含符号链接或
+    // Windows 短文件名（如临时目录的 RUNNER~1），与子清单回指时按真实目录
+    // 拼出的路径字符串不同；把真实路径也登记，循环引用才能被识别，
+    // 否则根清单会被当作新清单重复展开，源名前缀串层。
+    if (doc.file) visited.add(doc.file);
     const children = [];
     for (const entry of subscriptionEntries(doc.config)) {
       if (++count > MAX_ENTRIES) {
