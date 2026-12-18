@@ -94,11 +94,28 @@ jobs:
       - name: Run tests
         run: npm test
 
-      # 未签名构建：只打包不发布（mac 自动更新需要 Apple 签名+公证，暂不启用）
-      - name: Build macOS dmg and zip (arm64)
       - name: Download IINA libmpv dylibs (arm64)
         run: node scripts/download-iina-dylibs.cjs arm64
 
+      # 编译 Swift libmpv 宿主。首次验证可能失败：continue-on-error 不阻断
+      # 1.8.1 打包（mac mpv 开关默认关，缺宿主仍走 Chromium），但失败会以
+      # ::error:: 和下一步的 ::warning:: 醒目出现在日志里，不会悄悄吞掉。
+      - name: Build macOS mpv host (arm64)
+        continue-on-error: true
+        run: node scripts/build-mac-host.cjs arm64
+
+      - name: Verify macOS mpv host (arm64)
+        if: always()
+        run: |
+          if [ -x tools/mpv-mac/TVBoxPlayerMac ]; then
+            echo "::notice title=QTM mac mpv 宿主::QTM_MAC_HOST_PRESENT arm64"
+            file tools/mpv-mac/TVBoxPlayerMac
+          else
+            echo "::warning title=QTM mac mpv 宿主未构建::QTM_MAC_HOST_MISSING arm64，本包 mac mpv 不可用（开关默认关，不影响 Chromium 播放），请看 Build macOS mpv host 步骤日志"
+          fi
+
+      # 未签名构建：只打包不发布（mac 自动更新需要 Apple 签名+公证，暂不启用）
+      - name: Build macOS dmg and zip (arm64)
         run: npm run dist:mac
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
@@ -133,10 +150,24 @@ jobs:
       - name: Run tests
         run: npm test
 
-      - name: Build macOS dmg and zip (Intel x64)
       - name: Download IINA libmpv dylibs (x86_64)
         run: node scripts/download-iina-dylibs.cjs x86_64
 
+      - name: Build macOS mpv host (Intel x64)
+        continue-on-error: true
+        run: node scripts/build-mac-host.cjs x86_64
+
+      - name: Verify macOS mpv host (Intel x64)
+        if: always()
+        run: |
+          if [ -x tools/mpv-mac/TVBoxPlayerMac ]; then
+            echo "::notice title=QTM mac mpv 宿主::QTM_MAC_HOST_PRESENT x86_64"
+            file tools/mpv-mac/TVBoxPlayerMac
+          else
+            echo "::warning title=QTM mac mpv 宿主未构建::QTM_MAC_HOST_MISSING x86_64，本包 mac mpv 不可用（开关默认关，不影响 Chromium 播放），请看 Build macOS mpv host 步骤日志"
+          fi
+
+      - name: Build macOS dmg and zip (Intel x64)
         run: npm run dist:mac:intel
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
