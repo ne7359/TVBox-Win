@@ -62,7 +62,7 @@
       </div>
     </div>
 
-    <!-- 控制条 更改置顶 播放信息 剧集 位置使统一化-->
+    <!-- 控制条 -->
     <div class="ctrls" id="ctrls">
       <div class="progress-wrap" id="progressWrap">
         <div class="progress" id="progressBar">
@@ -77,7 +77,7 @@
         <button class="cbtn" id="btnPlay" title="播放/暂停（空格）"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 5.5v13l10.5-6.5z" fill="currentColor" stroke="none"/></svg></button>
         <button class="cbtn" id="btnPrev" title="上一集（P）"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6.2v11.6L8.8 12z" fill="currentColor" stroke="none"/><path d="M6 5.5v13"/></svg></button>
         <button class="cbtn" id="btnNext" title="下一集（N）"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 6.2v11.6L15.2 12z" fill="currentColor" stroke="none"/><path d="M18 5.5v13"/></svg></button>
-        <div class="vol-wrap">
+        <div class="vol-wrap" id="volWrap">
           <button class="cbtn" id="btnMute" title="静音（M）"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 9.5v5h3.5L13 19V5L7.5 9.5z" fill="currentColor" stroke="none"/><path d="M16 9a4.5 4.5 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"/></svg></button>
           <input type="range" class="vol-slider" id="volSlider" min="0" max="100" value="100">
         </div>
@@ -114,6 +114,7 @@
     <div class="side-body" id="sideBody"></div>
   </aside>
 </main>
+
 
 <input type="file" id="subFileInput" accept=".srt,.ass,.ssa,.vtt" hidden>
 

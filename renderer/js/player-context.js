@@ -22,8 +22,9 @@ export function readPayload(hash = location.hash) {
 }
 
 export function resumeInfo(h) {
+  const finished = h.duration > 0 && h.currentTime >= h.duration;
   return { lineIndex: h.lineIndex || 0, lineName: h.lineName, epIndex: h.epIndex || 0,
-    epName: h.epName, epId: h.epId, startSeek: h.startSeek ?? h.currentTime ?? 0 };
+    epName: h.epName, epId: h.epId, startSeek: h.startSeek ?? (finished ? 0 : h.currentTime ?? 0) };
 }
 export function launchPlayerWindow(payload) {
   const params = new URLSearchParams({ p: encodePayload({ ...payload, openedAt: Date.now() }) });

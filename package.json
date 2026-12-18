@@ -1,16 +1,21 @@
 {
   "name": "tvbox-win",
   "productName": "QTM影视",
-  "version": "1.8.1",
+  "version": "1.8.2",
   "description": "QTM影视：TVBox 影视聚合桌面版（Electron + libmpv 双内核 · 内部管道通信，独立 exe 单文件运行）",
   "main": "main/main.js",
   "author": "QTM影视",
   "license": "MIT",
+  "engines": {
+    "node": ">=22.12.0"
+  },
   "scripts": {
+    "check:engine": "node scripts/patch-engine.cjs --check",
+    "patch:engine": "node scripts/patch-engine.cjs",
     "build:native": "node scripts/build-native.cjs",
     "prestart": "npm run build:native",
-    "predist": "npm run build:native",
-    "prerelease": "npm run build:native",
+    "predist": "npm run check:engine && npm run build:native",
+    "prerelease": "npm run check:engine && npm run build:native",
     "pretest:media": "npm run build:native",
     "start": "electron .",
     "test": "node --test tests/*.test.cjs && node scripts/smoke.js && node scripts/smoke.js desktop",

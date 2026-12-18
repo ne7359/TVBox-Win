@@ -10,6 +10,7 @@ const tls = require('tls');
 const path = require('path');
 const fs = require('fs');
 const { attachBackendLog } = require('./diagnostics');
+const { readSystemProxy } = require('./system-proxy');
 
 const transport = require('../lib/transport');
 const BACKEND_URL = transport.ENGINE;
@@ -77,28 +78,6 @@ function startLogRotation(dataDir) {
  * 2026-11-10 起 drive-pc.quark.cn 直连握手失败），后端 bundle 的 HTTP
  * 客户端不认 HTTP(S)_PROXY 环境变量，只能注入 proxy-preload 接管。
  */
-function readSystemProxy() {
-  return new Promise((resolve) => {
-    childProcess.exec(
-      'reg query "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings" /v ProxyEnable /v ProxyServer',
-      { encoding: 'utf8', timeout: 3000, windowsHide: true },
-      (err, out) => {
-        if (err) return resolve(null);
-        try {
-          const enabled = /ProxyEnable\s+REG_DWORD\s+0x1/i.test(out);
-          const m = out.match(/ProxyServer\s+REG_SZ\s+(\S+)/);
-          if (enabled && m) {
-            const addr = m[1].includes('=') ? m[1].split(';').map((s) => s.split('=')).find(([k]) => /^https?$/i.test(k || '')) : null;
-            const hostPort = addr ? addr[1] : m[1];
-            if (hostPort && /^\d+\.\d+\.\d+\.\d+:\d+$|^\[?[^\]]+\]?:\d+$/.test(hostPort)) return resolve(`http://${hostPort}`);
-          }
-        } catch (e) {}
-        resolve(null);
-      }
-    );
-  });
-}
-
 function testProxyViaConnect(proxyUrl, testHost, testPort, timeoutMs = 3000) {
   return new Promise((resolve) => {
     let u;

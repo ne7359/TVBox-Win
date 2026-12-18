@@ -1,4 +1,5 @@
 import { el, attachImgFade } from '../ui.js';
+import { posterUrl } from '../spider.js';
 
 export function initCards({ openPlayerForVod, performSearch }) {
   // ===================== 卡片 =====================
@@ -70,7 +71,7 @@ export function initCards({ openPlayerForVod, performSearch }) {
     const poster = el('div', { class: 'poster', 'data-hint': `右键 / 长按：全网搜「${name.slice(0, 8)}…」` });
     const img = document.createElement('img');
     img.loading = 'lazy';
-    img.src = item.vod_pic || '';
+    img.src = posterUrl(item.vod_pic || '');
     img.alt = name;
     attachImgFade(img);
     poster.append(img);

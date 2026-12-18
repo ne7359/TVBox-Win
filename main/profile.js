@@ -5,7 +5,7 @@ const keys = new Set([
   'tvbox_user_sources', 'tvbox_active_source_idx', 'tvbox_active_site_key',
   'tvbox_play_history', 'tvbox_search_history', 'tvboxw_favorites', 'tvboxw_settings',
   'tvbox_player_rate', 'tvboxw_appearance', 'tvboxw_appflags',
-  'tvboxw_health', 'tvboxw_tracks', 'tvboxw_local_configs', 'tvboxw_skip'
+  'tvboxw_health', 'tvboxw_tracks', 'tvboxw_local_configs', 'tvboxw_skip', 'tvboxw_skips'
 ]);
 const lists = new Set(['tvbox_user_sources', 'tvbox_play_history', 'tvbox_search_history', 'tvboxw_favorites']);
 function validate(key, value) {
@@ -16,6 +16,20 @@ function validate(key, value) {
     : key === 'tvbox_active_source_idx' || key === 'tvbox_player_rate' ? Number.isFinite(value)
     : obj;
   if (!valid) throw Error('偏好数据格式错误 ' + key);
+  if (key === 'tvboxw_skips') {
+    for (const [id, times] of Object.entries(value)) {
+      if (!/^[0-9a-f]{64}$/.test(id) ||
+          ![times?.skipIntro, times?.skipOutro].every(n => Number.isInteger(n) && n >= 0 && n <= 600)) {
+        throw Error('片头片尾设置格式错误');
+      }
+    }
+  }
+}
+function encode(key, value, sub = false) {
+  validate(key, value);
+  const raw = JSON.stringify(value);
+  if (Buffer.byteLength(raw) > (sub ? 2 : 16) * 1024 * 1024) throw Error('存储项超出容量限制');
+  return raw;
 }
 function atomic(file, raw) {
   const tmp = file + '.tmp';
@@ -50,15 +64,58 @@ function profile(root) {
     if (sub && value === null) {
       if (fs.existsSync(file)) fs.unlinkSync(file);
     } else {
-      validate(key, value);
-      const raw = JSON.stringify(value);
-      if (Buffer.byteLength(raw) > (sub ? 2 : 16) * 1024 * 1024) throw Error('存储项超出容量限制');
+      const raw = encode(key, value, sub);
       fs.mkdirSync(base,{recursive:true});
       atomic(file,raw);
     }
     if (!sub) cache.set(key,{revision: entry.revision + 1,value});
     return {ok:true};
   }
+  // 只由主进程的迁移流程调用。预检与备份阶段不写入，等待引擎期间仍允许其他窗口保存。
+  transact.prepareImport = (data, absent = []) => {
+    const changes = [], before = {}, missing = [];
+    const names = [...Object.keys(data), ...absent];
+    if (new Set(names).size !== names.length || names.some(key => !keys.has(key))) {
+      throw Error('迁移备份包含未知或重复的数据项');
+    }
+    for (const key of names) {
+      const value = Object.hasOwn(data, key) ? data[key] : null;
+      const raw = Object.hasOwn(data, key) ? encode(key, value) : null;
+      const entry = transact({ op: 'get', key });
+      if (entry.value === null) missing.push(key);
+      else before[key] = entry.value;
+      changes.push({ key, value, raw, entry, file: path.join(dir, key + '.json') });
+    }
+    return { before, missing, commit() {
+      if (changes.some(c => cache.get(c.key) !== c.entry)) throw Error('其他窗口刚刚修改了数据，请重新导入');
+      const written = [];
+      try {
+        if (changes.length) fs.mkdirSync(dir, { recursive: true });
+        for (const change of changes) {
+          if (change.raw !== null) atomic(change.file, change.raw);
+          else if (change.entry.value !== null) fs.unlinkSync(change.file);
+          else continue;
+          written.push(change);
+        }
+      } catch {
+        // 提交没有 await，整个批次成功前缓存及修订号都保持旧值。
+        const error = Error('用户数据写入失败，请检查目录权限和磁盘空间');
+        for (const { key, entry, file } of written.reverse()) {
+          try {
+            if (entry.value === null) fs.unlinkSync(file);
+            else atomic(file, JSON.stringify(entry.value));
+          } catch {
+            cache.delete(key);
+            error.rollbackFailed = true;
+          }
+        }
+        throw error;
+      }
+      for (const { key, entry, value } of written) {
+        cache.set(key, { value, revision: entry.revision + 1 });
+      }
+    } };
+  };
   return transact;
 }
 module.exports = {profile, validate, atomic};

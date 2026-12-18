@@ -1,10 +1,21 @@
 import { el, djb2 } from '../ui.js';
+import { searchTitle } from '../spider.js';
 import * as store from '../store.js';
 
 export function sourceOf(site, url) {
   return site.__builtin || !site._ext ? 'builtin' : 's' + djb2(site._extSrc || url || '').toString(36);
 }
 export const stationId = (s, url) => JSON.stringify([sourceOf(s, url), s.key || s.name]);
+
+// 以引擎适配结果为准，csp_ 站点可能已有内置或 JS 实现。保留组内顺序和原订阅缓存。
+export function prepareSites(list, preferredKey) {
+  const sites = list.toSorted((a, b) => Number(a._ok === false) - Number(b._ok === false));
+  const preferred = preferredKey && sites.find(s => (s.key || s.name) === preferredKey);
+  const site = preferred && preferred._ok !== false ? preferred
+    : sites.find(s => s._ok !== false && (s.api || s._ext)) || preferred || sites[0];
+  return { sites, site };
+}
+
 export function score(item) {
   if (!item) return 0;
   const rate = (item.playsOk + 1) / (item.plays + 2);
@@ -12,7 +23,7 @@ export function score(item) {
 }
 export function addResults(groups, site, list, src, normalize) {
   for (const item of list) {
-    if (!item?.vod_name || item.vod_id == null) continue;
+    if (!item?.vod_name || item.vod_id == null || searchTitle(item)) continue;
     const key = normalize(item.vod_name) + '|' + (item.vod_year || '');
     let g = groups.get(key);
     if (!g) {

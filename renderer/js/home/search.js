@@ -8,11 +8,17 @@ function normTitle(s) {
   return String(s || '').toLowerCase().replace(/[\s\p{P}\p{S}]+/gu, '');
 }
 
-let builtinSitesCache = null, builtinAt = 0;
+let builtinSitesCache = null, builtinAt = 0, builtinGeneration = 0;
+export function invalidateBuiltinSites() {
+  builtinGeneration++;
+  builtinSitesCache = null;
+}
 async function getBuiltinSites() {
   if (builtinSitesCache && Date.now() - builtinAt < 10 * 60e3) return builtinSitesCache;
+  const generation = builtinGeneration;
   try {
     const data = await safeFetchJson('/api/config', null, 15000);
+    if (generation !== builtinGeneration) return builtinSitesCache || [];
     const cfgRoot = data.video || data;
     const sites = (cfgRoot.sites || []).map(s => ({ ...s, _ok: true, __builtin: true }));
     if (sites.length) {

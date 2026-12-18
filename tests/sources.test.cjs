@@ -5,6 +5,21 @@ const { once } = require('node:events');
 const sources = require('../lib/ext-source-engine');
 const { drpyEngineCall, killStateWorkers } = require('../lib/sources/drpy');
 
+test('豆瓣导航卡片按片名搜索，海报地址与请求头分开，其他地址不受影响', async () => {
+  const { posterUrl, searchTitle } = await import('../renderer/js/spider.js');
+  const url = 'https://img9.doubanio.com/view/photo/s_ratio_poster/public/test.jpg';
+  const suffix = '@Referer=https://movie.douban.com/';
+  const path = new URL(posterUrl(url+suffix), 'http://local.test');
+  assert.equal(path.pathname, '/api/stream');
+  assert.equal(path.searchParams.get('url'), url);
+  assert.deepEqual(JSON.parse(path.searchParams.get('headers')), {Referer:'https://movie.douban.com/'});
+  assert.equal(posterUrl(url),url);
+  const other = 'https://example.test/img.jpg'+suffix;
+  assert.equal(posterUrl(other), other);
+  assert.equal(searchTitle({vod_id:'msearch:片名'}), '片名');
+  assert.equal(searchTitle({vod_id:12345}), '');
+});
+
 test('外部源配置、CMS、内置 JS 源库及直播列表', async t => {
   const backend = http.createServer((req, res) => {
     const api = 'http://127.0.0.1:' + backend.address().port;
@@ -29,6 +44,137 @@ test('外部源配置、CMS、内置 JS 源库及直播列表', async t => {
   await Promise.all([sources._internal.getLives(state), sources._internal.getLives(state)]);
   assert.equal(state.byKey.has('__lives__'), false);
   assert.equal(state.stats.total, 0);
+});
+
+test('CMS 和 AppYs 保留站点原生筛选和自定义参数，分类补取详情时也不丢失', async t => {
+  const { cmsEngineCall, appysEngineCall } = require('../lib/sources/adapters');
+  const filters = { film: [{ key: 'studio', name: '出品方', value: [{ n: '甲', v: 'a/b' }] }] };
+  const extra = [{ key: 'region', name: '发行地', value: [{ n: '乙', v: 'b' }] }];
+  const server = http.createServer((req, res) => {
+    const params = new URL(req.url, 'http://local.test').searchParams;
+    const ac = params.get('ac');
+    const out = ac === 'list' ? { class: [{ type_id: 'film' }], filters, list: [] }
+      : ac === 'videolist' ? { filters: extra, list: [] }
+      : { list: [{ vod_name: params.get('studio') || '首页' }] };
+    res.end(JSON.stringify(out));
+  });
+  server.listen(0,'127.0.0.1');
+  await once(server,'listening');
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const api = 'http://127.0.0.1:' + server.address().port + '/vod';
+  const state = { appysCache: new Map([['app', [{api}] ]]) };
+  for (const call of [cmsEngineCall.bind(null, {api}), appysEngineCall.bind(null, state, {key:'app'})]) {
+    assert.deepEqual((await call('home', {})).filters, filters);
+    const page = await call('category', {tid:'film', pg:2, extend:{studio:'a/b'}});
+    assert.deepEqual(page.filters, extra);
+    assert.equal(page.list[0].vod_name, 'a/b');
+  }
+});
+
+test('相对路径的 dual.js 爬虫在本地适配六个接口，不再下载模块', async t => {
+  const requests = [];
+  const server = http.createServer((req, res) => {
+    requests.push(req.url);
+    if (req.url === '/sub/config') {
+      return res.end(JSON.stringify({ sites: [{ key: 'demo', type: 3, api: './js/demo.js', ext: { root } }] }));
+    }
+    if (req.url === '/sub/js/demo.js') return res.end(`
+      import {dual, getJSON, http} from '../lib/dual.js';
+      const logic = {
+        async init(ext) { this.root = ext.root; },
+        async homeContent() { return this.categoryContent('tv', 1); },
+        async categoryContent(tid, pg) {
+          const title = await http(this.root + '/' + tid + '/' + pg);
+          return { list: [{ vod_name: title }] };
+        },
+        async detailContent(ids) { return { list: ids.map(vod_id => ({ vod_id })) }; },
+        async searchContent(wd) { return { list: [{ vod_name: wd }] }; },
+        async playerContent(flag, id) {
+          return getJSON(this.root + '/' + flag + '/' + id, { ua: 'demo-client', headers: { Referer: this.root } });
+        }
+      };
+      export default dual(logic);
+    `);
+    if (req.url === '/tv/1') return res.end('推荐');
+    if (req.url === '/movie/2') return res.end('电影第二页');
+    if (req.url === '/line/42') return res.end(JSON.stringify({
+      url: root + '/media', ua: req.headers['user-agent'], referer: req.headers.referer
+    }));
+    res.writeHead(404).end();
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const root = 'http://127.0.0.1:' + server.address().port;
+  const url = root + '/sub/config';
+  const state = await sources._internal.getSource(url);
+  t.after(() => killStateWorkers(state));
+  const call = async (action, payload = {}) => {
+    const result = await sources.dispatchExtSpider(url, 'demo', action, payload);
+    assert.ifError(result.error);
+    return result;
+  };
+  await call('init');
+  assert.equal((await call('home')).list[0].vod_name, '推荐');
+  assert.equal((await call('category', { tid: 'movie', pg: 2 })).list[0].vod_name, '电影第二页');
+  assert.deepEqual((await call('detail', { id: '42' })).list, [{ vod_id: '42' }]);
+  assert.equal((await call('search', { wd: '演示' })).list[0].vod_name, '演示');
+  assert.deepEqual(await call('play', { flag: 'line', id: '42' }), {
+    url: root + '/media', ua: 'demo-client', referer: root
+  });
+  assert.deepEqual(requests, ['/sub/config', '/sub/js/demo.js', '/tv/1', '/movie/2', '/line/42']);
+});
+
+test('dual.js 具名导入支持跨行和别名', async t => {
+  const state = { drpyWorkers: new Map(), baseUrl: 'http://example.test/' };
+  t.after(() => killStateWorkers(state));
+  const code = `
+    import {
+      dual as wrap,
+      http as loadText
+    } from "../lib/dual.js";
+    export default wrap({ homeContent() { return { helper: typeof loadText }; } });
+  `;
+  const site = { key: 'aliases', _drpy: { kind: 'inline', code } };
+  assert.equal((await drpyEngineCall(state, site, 'home', {})).helper, 'function');
+  const compact = { key: 'compact', _drpy: { kind: 'inline', code: code.replace(/\s+/g, ' ') } };
+  assert.equal((await drpyEngineCall(state, compact, 'home', {})).helper, 'function');
+});
+
+test('dual.js 首页只返回分类时补读推荐，已有影片时不重复请求，推荐失败保留分类', async t => {
+  const state = { drpyWorkers: new Map() };
+  t.after(() => killStateWorkers(state));
+  const code = `
+    import { dual } from '../lib/dual.js';
+    let calls = 0, page = 0;
+    export default dual({
+      homeContent() {
+        page++;
+        return { class: [{type_id: 'tv'}], filters: {tv: []}, list: page === 1 ? [{vod_name:'原推荐'}] : [] };
+      },
+      homeVideoContent() {
+        if (++calls > 1) throw Error('断线');
+        return { list: [{vod_name:'补充推荐'}] };
+      }
+    });
+  `;
+  const site = { key: 'split', _drpy: { kind: 'inline', code } };
+  const home = () => drpyEngineCall(state, site, 'home', {});
+  for (const names of [['原推荐'], ['补充推荐'], []]) {
+    const result = await home();
+    assert.deepEqual(result.list.map(v => v.vod_name), names);
+    assert.deepEqual(result.class, [{type_id:'tv'}]);
+    assert.deepEqual(result.filters, {tv:[]});
+  }
+});
+
+test('未适配的脚本依赖会明确提示，避免误判成网络错误', async t => {
+  const state = { drpyWorkers: new Map() };
+  t.after(() => killStateWorkers(state));
+  const site = { key: 'other', _drpy: { kind: 'inline', code: "import {foo} from './other.js';" } };
+  await assert.rejects(drpyEngineCall(state, site, 'home', {}), /暂不支持的 JavaScript 模块/);
+  site._drpy.code = "import {other} from '../lib/dual.js';";
+  await assert.rejects(drpyEngineCall(state, site, 'home', {}), /暂不支持的 dual\.js 接口/);
 });
 
 test('Worker 初始化失败后释放并发槽，后续任务仍可执行', async t => {

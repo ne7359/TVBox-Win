@@ -159,21 +159,23 @@
     </div>
     <div class="modal-body">
       <div class="form-row">
-        <label>名称</label>
-        <input class="input grow" id="newSourceName" placeholder="例如：饭太硬">
+        <label for="newSourceName">名称</label>
+        <input class="input grow" id="newSourceName" placeholder="单个源的名称（选填）">
       </div>
       <div class="form-row">
-        <label>地址</label>
-        <input class="input grow" id="newSourceUrl" placeholder="http://…/xxx.json 或 xxx.js.md5">
+        <label for="newSourceUrl">地址</label>
+        <input class="input grow" id="newSourceUrl" placeholder="TVBox 订阅、多仓地址或 .js.md5">
       </div>
       <div class="tip-line muted">
-        支持三类源：TVBox JSON 订阅（饭太硬/肥猫等）、<code>.js.md5</code> Node 打包源、
-        内置 <b>drpy JS 源库</b>（约 280 个社区源，零依赖）。
+        多仓与中文名 .json 可在「设置中心 → 应用设置」里导入（多仓展开为独立源，本地文件支持中文名）。
       </div>
-      <div class="row" style="margin-top:14px">
+      <div class="row wrap" style="margin-top:14px">
         <button class="btn primary" id="btnSaveNewSource">添加并启用</button>
-        <button class="btn" id="btnAddCorpus">一键添加 JS 源库</button>
-        <button class="btn" id="btnAddBuiltin">内置 Node 站点</button>
+      </div>
+      <div class="row wrap" style="margin-top:16px;padding-top:14px;border-top:1px solid var(--line)">
+        <span class="muted">内置源</span>
+        <button class="btn sm" id="btnAddCorpus">drpy JS 源库</button>
+        <button class="btn sm" id="btnAddBuiltin">Node 站点</button>
       </div>
     </div>
   </div>

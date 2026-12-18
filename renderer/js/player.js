@@ -45,7 +45,7 @@ const S = {
   epIndex: payload && payload.epIndex || 0,
   siteKey: payload && payload.siteKey || '',
   siteName: payload && payload.siteName || '',
-  vodId: payload && (payload.vodId || (payload.vod && payload.vod.vod_id)) || '',
+  vodId: payload?.vodId ?? payload?.vod?.vod_id ?? '',
   vod: payload && payload.vod || {},
   startSeek: payload && payload.startSeek || 0,
   resumeNote: null,           // 待起播后展示的续播提示（doSelect 时作废）
@@ -412,8 +412,11 @@ function mountStream(gen, startSeek, useHls, extSubs, paused, media, recovery) {
     clearTimeout(S.watchdog);
     clearTimeout(S.slowHintTimer);
     showLoad(false);
-    if (startSeek > 0 && isFinite(video.duration)) {
-      try { video.currentTime = Math.min(startSeek, Math.max(0, video.duration - 5)); } catch (e) {}
+    if (Number.isFinite(video.duration) && video.duration > 0) {
+      if (startSeek > 0) {
+        const target = Math.min(startSeek, Math.max(0, video.duration - 5));
+        try { video.currentTime = target; } catch {}
+      }
     } else if (startSeek > 0) {
       video.addEventListener('loadedmetadata', () => {
         try { video.currentTime = Math.min(startSeek, Math.max(0, (video.duration || 1e9) - 5)); } catch (e) {}
@@ -873,7 +876,9 @@ function cycleAudioTrack() {
 
 // ===================== 菜单 =====================
 function closeMenus() {
-  $$('.ctx-menu').forEach(m => m.classList.add('hidden'));
+  const open = $$('.ctx-menu:not(.hidden)');
+  open.forEach(m => m.classList.add('hidden'));
+  if (open.length) pokeUI();
 }
 document.addEventListener('mousedown', (e) => {
   if (!e.target.closest('.ctx-menu') && !e.target.closest('.cbtn')) closeMenus();
@@ -998,7 +1003,7 @@ $('#btnStartPlay').addEventListener('click', () => { video.play().catch(() => {}
 $('#btnReplay').addEventListener('click', () => {
   $('#endedOverlay').classList.add('hidden');
   clearInterval(episodeTimer); S.skippedEnd = false;
-  video.currentTime = 0;
+  video.currentTime = skipIntroSec();
   video.play().catch(() => {});
 });
 $('#btnNextEp').addEventListener('click', () => nextEpisode(true));
@@ -1100,6 +1105,7 @@ function endDrag(commit,e) {
     updateProgressUI();
   }
   dragRatio = -1;
+  pokeUI();
 }
 progressWrap.addEventListener('pointerup', e => endDrag(true,e));
 progressWrap.addEventListener('pointercancel', e => endDrag(false,e));
@@ -1163,8 +1169,9 @@ video.addEventListener('seeked', () => {
 });
 
 function saveProgress() {
-  if (!S.siteKey || !S.vodId || !S.canplayed || video.seeking || S.remuxPending || pendingAudioSwitch) return;
-  store.updateHistoryProgress(S.progress, video.currentTime, video.duration);
+  if (!S.siteKey || S.vodId === '' || !S.canplayed || video.seeking || S.remuxPending || pendingAudioSwitch) return;
+  // 自动跳尾也算看完。切集与关窗会再次保存，不能把完成状态退回到片尾开始处。
+  store.updateHistoryProgress(S.progress, S.skippedEnd ? video.duration : video.currentTime, video.duration);
 }
 
 let episodeTimer;
@@ -1196,7 +1203,9 @@ $('#cancelNext').onclick = () => {
   $('#cancelNext').classList.add('hidden');
   $('#btnNextEp').textContent = '继续播放';
 };
-video.addEventListener('ended', onEpisodeEnd);
+video.addEventListener('ended', () => {
+  if (S.canplayed && !S.skippedEnd) onEpisodeEnd();
+});
 video.addEventListener('timeupdate', () => {
   if (!S.canplayed || video.paused || video.seeking || !isFinite(video.duration) || currentLine()?.eps.length < 2) return;
   const skip = skipOutroSec();
@@ -1207,6 +1216,7 @@ video.addEventListener('timeupdate', () => {
   }
 });
 window.addEventListener('pagehide', () => {
+  flushVolume();
   saveProgress();
   if (S.progress) store.broadcast('history-updated', {});
   monitor.summary('close');
@@ -1229,10 +1239,31 @@ window.addEventListener('pagehide', () => {
 // 音量
 const volSlider = $('#volSlider');
 let lastVolume = Number(store.getSettings().volume) || 0.9;
+let pendingVolume = null, volumeTimer = 0;
+function flushVolume() {
+  clearTimeout(volumeTimer);
+  if (!pendingVolume) return;
+  const { volume, muted, at } = pendingVolume;
+  if (store.saveSettings({ volume, muted })) {
+    pendingVolume = null;
+    store.broadcast('volume-saved', { at });
+  }
+}
+// 后开的窗口可能先关窗补存。只取消旧的待写值，不改变本窗口正在播放的音量。
+store.onBroadcast(({ type, data }) => {
+  if (type === 'volume-saved' && pendingVolume && data.at > pendingVolume.at) {
+    clearTimeout(volumeTimer);
+    pendingVolume = null;
+  }
+});
 function setVolume(v, save = true) {
   v = Math.min(1, Math.max(0, v));
   if (v > 0) lastVolume = v;
-  if (save) store.saveSettings({ volume: lastVolume, muted: v === 0 });
+  if (save) {
+    pendingVolume = { volume: lastVolume, muted: v === 0, at: performance.timeOrigin + performance.now() };
+    clearTimeout(volumeTimer);
+    volumeTimer = setTimeout(flushVolume, 500);
+  }
   video.volume = v;
   video.muted = v === 0;
   volSlider.value = Math.round(v * 100);
@@ -1426,6 +1457,7 @@ window.addEventListener('keydown', (e) => {
     case 'p': case 'P': prevEpisode(); break;
     case 'f': case 'F': toggleFullscreen(); break;
     case 'a': case 'A': if (S.audioTracks.length >= 2) cycleAudioTrack(); break;
+    case 'c': case 'C': $('#btnSub').click(); break;
     case 'm': case 'M': setVolume(video.muted || video.volume === 0 ? lastVolume : 0); break;
     case 's': case 'S': takeScreenshot(); break;
     case 'r': case 'R': rotate(); break;

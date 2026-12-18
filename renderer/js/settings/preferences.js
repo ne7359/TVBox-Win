@@ -1,5 +1,8 @@
 import { $, el, toast } from '../ui.js';
 import * as store from '../store.js';
+import { busyAction } from './api.js';
+import { importBackup } from './import-backup.js';
+import { engineSnapshot } from './backup-format.js';
 
 function options() {
   const settings = store.getSettings();
@@ -17,28 +20,26 @@ function options() {
     ['audioLang', '首选音轨', languages], ['subLang', '首选内嵌字幕', languages],
     ['onlineChinese', '在线中文字幕', [[true, '自动 · 仅严格匹配'], [false, '不自动搜索']]],
     ['seekStep', '方向键快进 / 快退', [5, 10, 15, 30, 60].map(n => [n, n + ' 秒'])],
-    ['skipIntro', '多集影片跳过片头（秒）'], ['skipOutro', '多集影片跳过片尾（秒）'],
     ['subSize', '文字字幕字号', [[0, '跟随系统'], [18, '小 · 18 px'], [24, '中 · 24 px'], [32, '大 · 32 px'], [40, '特大 · 40 px']]]
   ];
   for (const [key, title, choices] of fields) {
-    const input = choices ? el('select', { class: 'input' }, ...choices.map(([v, t]) => el('option', { value: String(v) }, t))) :
-      el('input', { class: 'input', type: 'number', min: 0, max: 600, step: 1 });
+    const input = el('select', { class: 'input' }, ...choices.map(([v, t]) => el('option', { value: String(v) }, t)));
     input.id = 'opt-' + key;
-    input.value = String(settings[key] ?? choices?.[0][0] ?? 0);
+    input.value = String(settings[key] ?? choices[0][0]);
     input.onchange = () => {
-      const value = choices ? choices[input.selectedIndex][0] : Math.max(0, Math.min(600, Math.round(+input.value || 0)));
+      const value = choices[input.selectedIndex][0];
       if (store.saveSettings({ [key]: value })) { settings[key] = value; input.value = String(value); }
-      else input.value = String(settings[key] ?? choices?.[0][0] ?? 0);
+      else input.value = String(settings[key] ?? choices[0][0]);
     };
     $('#playOptions').append(el('label', { class: 'setting-row' }, title, el('span', { class: 'grow' }), input));
   }
 }
 function backup(api) {
-  $('#profileExport').onclick = async() => {
+  $('#profileExport').onclick = busyAction(async() => {
     try {
       const pack = { type: 'tvbox-win', version: 1, at: Date.now(), profile: store.exportProfile() };
       if ($('#includeAccounts').checked) {
-        pack.engine = (await api('/db/json')).data;
+        pack.engine = engineSnapshot((await api('/db/json')).data);
         if (!pack.engine) throw Error('未读取到账户配置');
       }
       const a = el('a', { download: 'TVBoxWin-' + new Date().toISOString().slice(0, 10) + '.json' });
@@ -46,20 +47,10 @@ function backup(api) {
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 30000);
     } catch (e) { toast(e.message, 'err'); }
-  };
-  $('#profileImport').onchange = async e => {
-    const input = e.target, f = input.files[0]; input.value = '';
-    if (!f) return;
-    try {
-      const pack = JSON.parse(await f.text());
-      if (pack.type !== 'tvbox-win' || pack.version !== 1 || !pack.profile || typeof pack.profile !== 'object') throw Error('请选择 TVBox Win 迁移备份');
-      if (!confirm('导入将覆盖备份包含的用户数据' + (pack.engine ? '和后端账号配置' : '') + '。请先备份已有数据，确定继续？')) return;
-      store.importProfile(pack.profile);
-      if (pack.engine) await api('/db', 'POST', pack.engine);
-      toast('已导入，重新打开播放器后生效', 'ok');
-      setTimeout(() => location.reload(), 1200);
-    } catch (e) { toast('导入失败，' + e.message, 'err'); }
-  };
+  });
+  $('#profileImport').onchange = busyAction(async e => {
+    if (await importBackup('migration', e.target)) setTimeout(() => location.reload(), 2200);
+  });
 }
 async function audioStatus(retry = false) {
   try {

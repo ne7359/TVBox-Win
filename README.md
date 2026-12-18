@@ -1,12 +1,7 @@
 # QTM影视 — 影视聚合播放器 · Windows / macOS 桌面版
 
-> 本项目 fork 自开源项目 [2efeng/TVBox_Win](https://github.com/2efeng/TVBox_Win)，
->
-> 在其基础上定制以便适合自己喜欢的 QTM影视界面与功能；更新与发布在本仓库供自用 [ne7359/TVBox-Win](https://github.com/ne7359/TVBox-Win)。
-> 
->  libmpv、Chromium 两种播放内核 https://github.com/shinchiro/mpv-winbuild-cmake
+> 本项目 fork 自开源项目 [2efeng/TVBox_Win](https://github.com/2efeng/TVBox_Win)，在其基础上定制 QTM影视界面与功能；自动更新与发布在本仓库 [ne7359/TVBox-Win](https://github.com/ne7359/TVBox-Win)。
 
-## 在此感谢2efeng开源，使我能享受这个视频播放器
 基于 **Electron** 的原生 Windows 桌面影视聚合播放器：内置 libmpv 和独立解析引擎，
 提供三套可切换的布局和独立配色，支持 TVBox 订阅源、网盘直链解析、多音轨播放、硬件解码和多种字幕格式。**网关与引擎均由本机运行。** 在线内容、字幕服务和更新需要网络连接。
 
@@ -123,8 +118,6 @@ Windows x64 源码运行和打包时会自动执行 npm run build:native。构�
 
 ## 🏗️ 项目结构
 
-<details><summary>项目结构</summary>
-
 ```text
 TVBox_Win/
 ├── main/
@@ -170,9 +163,6 @@ TVBox_Win/
 ├── tests/                    自动化回归与合成媒体测试
 └── docs/                     文档与界面预览
 ```
-</details>
-
----
 
 ### 从哪里开始排查
 
@@ -270,3 +260,8 @@ TVBox_Win/
 ## 📄 许可
 
 MIT
+
+## 致谢
+
+- 上游项目 [2efeng/TVBox_Win](https://github.com/2efeng/TVBox_Win)
+- macOS libmpv 预编译库来自 [IINA](https://github.com/iina/iina)（GPL-3.0），mpv 本体见 [mpv-player/mpv](https://github.com/mpv-player/mpv)

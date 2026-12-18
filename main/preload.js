@@ -56,6 +56,8 @@ contextBridge.exposeInMainWorld('tvboxNative', {
     };
   },
   profile: (request) => ipcRenderer.sendSync('app:profile', request),
+  importSources: (url) => ipcRenderer.invoke('app:import-sources', url),
+  importBackup: (kind, text) => ipcRenderer.invoke('app:import-backup', kind, text),
   openExternal: (url) => ipcRenderer.invoke('app:open-external', url),
   openSettings: (anchor) => ipcRenderer.invoke('app:open-settings', anchor || null),
   getAppInfo: () => ipcRenderer.invoke('app:info'),

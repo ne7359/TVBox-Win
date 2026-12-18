@@ -1,13 +1,14 @@
 import { toast } from './ui.js';
 
 const K = {
-  SOURCES: 'tvbox_user_sources',        // [{name,url,lastUpdated?}]
+  SOURCES: 'tvbox_user_sources',        // [{name,url,lastUpdated?,localConfig?}]
   ACTIVE_SRC: 'tvbox_active_source_idx', // number
   ACTIVE_SITE: 'tvbox_active_site_key',
   HISTORY: 'tvbox_play_history',         // 兼容原项目
   SEARCH_HISTORY: 'tvbox_search_history',
   FAVS: 'tvboxw_favorites',
   SETTINGS: 'tvboxw_settings',
+  SKIPS: 'tvboxw_skips',
   HEALTH: 'tvboxw_health', TRACKS: 'tvboxw_tracks', FLAGS: 'tvboxw_appflags',
   RATE: 'tvbox_player_rate',
   APPEARANCE: 'tvboxw_appearance',
@@ -47,6 +48,15 @@ function snapshot(key, fallback) {
   return { value: fallback, revision: entry.revision };
 }
 export function saveTrackPrefs(key, prefs) { return change(K.TRACKS, {}, tracks => ({ ...tracks, [key]: prefs })); }
+export function getSkipTimes(key) { return key ? readJSON(K.SKIPS, {})[key] : undefined; }
+export function saveSkipTimes(key, times) {
+  if (!key) return false;
+  return change(K.SKIPS, {}, entries => {
+    if (times.skipIntro || times.skipOutro) entries[key] = times;
+    else delete entries[key];
+    return entries;
+  });
+}
 export function recordHealth(id, ok, ms, play = false, priority) {
   if (!id) return;
   return change(K.HEALTH, {}, stats => {
@@ -96,25 +106,12 @@ export function exportProfile() {
   }
   return data;
 }
-export function importProfile(data) {
-  if (!data || typeof data !== 'object' || Array.isArray(data)) throw Error('用户数据无效');
-  const keys = Object.values(K).filter(k => k !== K.SRC_CACHE && Object.hasOwn(data, k));
-  const before = exportProfile();
-  const done = [];
-  for (const key of keys) {
-    if (!writeJSON(key, data[key])) {
-      for (const k of done) if (k in before) writeJSON(k, before[k]);
-      throw Error('导入未完成，请检查备份和磁盘空间');
-    }
-    done.push(key);
-  }
-  broadcast('config-changed', {});
-}
 
 // ---------- 源配置 ----------
 export function getSources() { return readJSON(K.SOURCES, []); }
 export function sourceTypeBadge(url) {
   if (!url) return { label: '?', cls: 'gray' };
+  if (url.startsWith('tvbox-local://')) return { label: '本地', cls: 'acc' };
   if (url === 'drpy-corpus://') return { label: 'JS库', cls: 'acc' };
   if (url === 'builtin://node' || url.endsWith('.js.md5')) return { label: 'Node', cls: 'ok' };
   return { label: 'TVBox', cls: 'acc' };
@@ -128,6 +125,7 @@ export function normalizeSourceUrl(url) {
   try { return new URL(u).href; } catch { return u; }
 }
 function defaultSourceName(url) {
+  if (url.startsWith('tvbox-local://')) return '本地 JSON';
   if (url === 'drpy-corpus://') return '内置 JS 源库';
   if (url === 'builtin://node') return '内置 Node 站点';
   if (url.startsWith('local://')) {
@@ -140,37 +138,41 @@ function defaultSourceName(url) {
     return parsed.hostname;
   } catch { return url.slice(0, 24); }
 }
+// 旧订阅可能保存的是未转义的中文地址。只用标准化地址去重，保留原有缓存和历史键。
+function sourceKey(url) {
+  try { return new URL(url).href; } catch { return url; }
+}
+export function newSources(items, current = getSources()) {
+  const seen = new Set(current.map(s => sourceKey(s.url)));
+  const sources = [];
+  for (const item of items) {
+    const url = item?.url?.trim();
+    if (!url) continue;
+    const key = sourceKey(url);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    sources.push({ ...item, name: item.name?.trim() || defaultSourceName(url), url });
+  }
+  return sources;
+}
+// 多仓导入：批量添加 [{name,url}]，已存在的跳过（中文地址标准化后去重，
+/// 保留 localConfig 等附加字段）。返回 {list, added, skipped} 或 null（保存失败）
+export function addSources(entries) {
+  let result = null;
+  const items = (entries || []).map(e => ({ ...e, url: normalizeSourceUrl(e && e.url) }));
+  const ok = change(K.SOURCES, [], list => {
+    const added = newSources(items, list);
+    result = { list: list.concat(added), added: added.length, skipped: items.length - added.length };
+    if (added.length) return result.list;
+  });
+  return ok ? result : null;
+}
 export function addSource(name, url) {
   url = normalizeSourceUrl(url);
   if (!url) { toast('请填写源地址', 'err'); return null; }
-  let updated;
-  const ok = change(K.SOURCES, [], list => {
-    if (list.some(s => s.url === url)) { updated = null; return; }
-    updated = [...list, { name: name || defaultSourceName(url), url }];
-    return updated;
-  });
-  if (!ok) return null;
-  if (!updated) toast('该源已存在', 'err');
-  return updated;
-}
-// 多仓导入：批量添加 [{name,url}]，已存在的跳过。返回 {added, skipped} 或 null（保存失败）
-export function addSources(entries) {
-  let result = null;
-  const ok = change(K.SOURCES, [], list => {
-    const seen = new Set(list.map(s => s.url));
-    const fresh = [];
-    let skipped = 0;
-    for (const e of entries || []) {
-      const url = normalizeSourceUrl(e && e.url);
-      if (!url || seen.has(url)) { skipped++; continue; }
-      seen.add(url);
-      fresh.push({ name: (e && e.name) || defaultSourceName(url), url });
-    }
-    result = { added: fresh.length, skipped };
-    if (!fresh.length) return;
-    return [...list, ...fresh];
-  });
-  return ok ? result : null;
+  const result = addSources([{ name, url }]);
+  if (result?.added === 0) toast('该源已存在', 'err');
+  return result?.added ? result.list : null;
 }
 // 本地文件导入（中文名.json）：配置内容存本机，源地址记为 local://<文件名>
 export function saveLocalConfig(fileName, config) {
@@ -356,7 +358,7 @@ export function clearSearchHistory() { writeJSON(K.SEARCH_HISTORY, []); }
 const DEFAULT_SETTINGS = {
   autoNext: true,
   videoDecoder:'auto', mpvCacheMiB:0,
-  cacheMode: 'balanced', baiduSeek: 'fast', dragPrefetch: true, autoNextMode: 'line', skipIntro: 0, skipOutro: 0, seekStep: 5,
+  cacheMode: 'balanced', baiduSeek: 'fast', dragPrefetch: true, autoNextMode: 'line', seekStep: 5,
   onlineChinese: true,
   pausePrebuffer: true,       // 暂停时后台预缓冲（HLS 调大缓冲上限 / 直连网关预取）
   pausePrebufferMinutes: 3,   // 预缓冲时长（分钟）：暂停期间向前囤的量
@@ -366,7 +368,8 @@ const DEFAULT_SETTINGS = {
   playerUiShow: {}            // 播放窗口各功能按钮显隐 {key:false=隐藏}，缺省显示
 };
 export function getSettings() {
-  return { ...DEFAULT_SETTINGS, ...readJSON(K.SETTINGS, {}) };
+  // QTM：全局片头/片尾秒数保留作兜底，按作品设置（tvboxw_skip）优先。
+  return { skipIntro: 0, skipOutro: 0, ...DEFAULT_SETTINGS, ...readJSON(K.SETTINGS, {}) };
 }
 export function saveSettings(patch) {
   return change(K.SETTINGS, {}, settings => ({ ...settings, ...patch }));
@@ -376,5 +379,5 @@ export function saveSettings(patch) {
 const bus = new BroadcastChannel('tvboxwin-bus');
 export function broadcast(type, data) { bus.postMessage({ type, data }); }
 export function onBroadcast(handler) {
-  bus.onmessage = (e) => handler(e.data || {});
+  bus.addEventListener('message', e => handler(e.data || {}));
 }

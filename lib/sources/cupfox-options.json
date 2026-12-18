@@ -1,0 +1,77 @@
+{
+  "year": [
+    ["全部",""], ["2026","2026"], ["2025","2025"], ["2024","2024"], ["2023","2023"],
+    ["2022","2022"], ["2021","2021"], ["2020","2020"], ["2019","2019"], ["2018","2018"],
+    ["2017","2017"], ["2016","2016"], ["2015","2015"], ["2014","2014"], ["2013","2013"],
+    ["2012","2012"], ["2011","2011"], ["2010","2010"], ["2010以前","lt__2010"]
+  ],
+  "country": [
+    ["全部",""], ["大陆","cn"], ["美国","us"], ["香港","hk"], ["台湾","tw"],
+    ["日本","jp"], ["韩国","kr"], ["英国","gb"], ["法国","fr"], ["德国","de"],
+    ["意大利","it"], ["西班牙","es"], ["印度","in"], ["泰国","th"], ["俄罗斯","ru"]
+  ],
+  "genre": {
+    "movie": [
+      ["全部",""], ["剧情","ju-qing"], ["喜剧","xi-ju"], ["爱情","ai-qing"], ["动作","dong-zuo"],
+      ["惊悚","jing-song"], ["犯罪","fan-zui"], ["悬疑","xuan-yi"], ["恐怖","kong-bu"], ["科幻","ke-huan"],
+      ["奇幻","qi-huan"], ["传记","chuan-ji"], ["战争","zhan-zheng"], ["家庭","jia-ting"], ["冒险","mao-xian"],
+      ["人性","ren-xing"], ["青春","qing-chun"], ["历史","li-shi"], ["文艺","wen-yi"], ["温情","wen-qing"],
+      ["搞笑","gao-xiao"], ["成长","cheng-zhang"], ["同性","tong-xing"], ["女性","nv-xing"], ["音乐","yin-le"],
+      ["亲情","qin-qing"], ["励志","li-zhi"], ["人生","ren-sheng"], ["古装","gu-zhuang"], ["黑色幽默","hei-se-you-mo"],
+      ["灾难","zai-nan"], ["暴力","bao-li"], ["运动","yun-dong"], ["漫画改编","man-hua-gai-bian"], ["社会","she-hui"],
+      ["魔幻","mo-huan"], ["儿童","er-tong"], ["灵异","ling-yi"], ["歌舞","ge-wu"], ["二战","er-zhan"],
+      ["LGBT","lgbt"], ["警匪","jing-fei"], ["血腥","xue-xing"], ["心理","xin-li"], ["政治","zheng-zhi"],
+      ["校园","xiao-yuan"], ["经典","jing-dian"], ["感人","gan-ren"], ["恐怖片","kong-bu-pian"], ["武侠","wu-xia"],
+      ["黑帮","hei-bang"], ["推理","tui-li"], ["感动","gan-dong"], ["特工","te-gong"]
+    ],
+    "tv": [
+      ["全部",""], ["剧情","ju-qing"], ["爱情","ai-qing"], ["喜剧","xi-ju"], ["悬疑","xuan-yi"],
+      ["犯罪","fan-zui"], ["古装","gu-zhuang"], ["奇幻","qi-huan"], ["惊悚","jing-song"], ["科幻","ke-huan"],
+      ["家庭","jia-ting"], ["动作","dong-zuo"], ["历史","li-shi"], ["青春","qing-chun"], ["搞笑","gao-xiao"],
+      ["推理","tui-li"], ["战争","zhan-zheng"], ["人性","ren-xing"], ["女性","nv-xing"], ["同性","tong-xing"],
+      ["武侠","wu-xia"], ["恐怖","kong-bu"], ["成长","cheng-zhang"], ["黑色幽默","hei-se-you-mo"], ["冒险","mao-xian"],
+      ["校园","xiao-yuan"], ["经典","jing-dian"], ["温情","wen-qing"], ["政治","zheng-zhi"], ["职场","zhi-chang"],
+      ["治愈","zhi-yu"], ["传记","chuan-ji"], ["CBS","cbs"], ["情景喜剧","qing-jing-xi-ju"], ["现代","xian-dai"],
+      ["穿越","chuan-yue"], ["警匪","jing-fei"], ["甜宠","tian-chong"], ["魔幻","mo-huan"], ["励志","li-zhi"],
+      ["社会","she-hui"], ["LGBT","lgbt"], ["NBC","nbc"], ["ABC","abc"], ["谍战","die-zhan"],
+      ["罪案","zui-an"], ["心理","xin-li"], ["生活","sheng-huo"], ["律政","lv-zheng"], ["人生","ren-sheng"],
+      ["美食","mei-shi"], ["刑侦","xing-zhen"], ["亲情","qin-qing"]
+    ],
+    "anime": [
+      ["全部",""], ["喜剧","xi-ju"], ["奇幻","qi-huan"], ["冒险","mao-xian"], ["剧情","ju-qing"],
+      ["科幻","ke-huan"], ["动作","dong-zuo"], ["搞笑","gao-xiao"], ["爱情","ai-qing"], ["家庭","jia-ting"],
+      ["儿童","er-tong"], ["短片","duan-pian"], ["温情","wen-qing"], ["悬疑","xuan-yi"], ["青春","qing-chun"],
+      ["热血","re-xue"], ["成长","cheng-zhang"], ["童年","tong-nian"], ["治愈","zhi-yu"], ["经典","jing-dian"],
+      ["犯罪","fan-zui"], ["武侠","wu-xia"], ["运动","yun-dong"], ["超级英雄","chao-ji-ying-xiong"], ["校园","xiao-yuan"],
+      ["惊悚","jing-song"], ["励志","li-zhi"], ["百合","bai-he"], ["黑色幽默","hei-se-you-mo"], ["泡面番","pao-mian-fan"],
+      ["番剧","fan-ju"], ["音乐","yin-le"], ["战争","zhan-zheng"], ["童话","tong-hua"], ["推理","tui-li"],
+      ["后宫","hou-gong"], ["古装","gu-zhuang"], ["亲情","qin-qing"], ["魔幻","mo-huan"], ["动物","dong-wu"],
+      ["同性","tong-xing"], ["恐怖","kong-bu"], ["异世界","yi-shi-jie"], ["治愈系","zhi-yu-xi"], ["人性","ren-xing"],
+      ["萌","meng"], ["玄幻","xuan-huan"]
+    ],
+    "show": [
+      ["全部",""], ["真人秀","zhen-ren-xiu"], ["脱口秀","tuo-kou-xiu"], ["音乐","yin-le"], ["搞笑","gao-xiao"],
+      ["喜剧","xi-ju"], ["美食","mei-shi"], ["温情","wen-qing"], ["文化","wen-hua"], ["歌舞","ge-wu"],
+      ["青春","qing-chun"], ["爱情","ai-qing"], ["家庭","jia-ting"], ["选秀","xuan-xiu"], ["治愈","zhi-yu"],
+      ["运动","yun-dong"], ["推理","tui-li"], ["旅行","lv-xing"], ["成长","cheng-zhang"], ["正能量","zheng-neng-liang"],
+      ["生活","sheng-huo"], ["晚会","wan-hui"], ["时尚","shi-shang"], ["亲情","qin-qing"], ["烧脑","shao-nao"],
+      ["网综","wang-zong"], ["舞蹈","wu-dao"], ["历史","li-shi"], ["悬疑","xuan-yi"], ["娱乐","yu-le"],
+      ["女性","nv-xing"], ["相声","xiang-sheng"], ["社会","she-hui"], ["热血","re-xue"], ["暖心","nuan-xin"],
+      ["街舞","jie-wu"], ["访谈","fang-tan"], ["慢生活","man-sheng-huo"], ["团综","tuan-zong"], ["婚姻","hun-yin"],
+      ["LGBTQ","lgbtq"], ["有趣","you-qu"], ["偶像","ou-xiang"], ["真实","zhen-shi"], ["亲子","qin-zi"],
+      ["文艺","wen-yi"]
+    ],
+    "doc": [
+      ["全部",""], ["传记","chuan-ji"], ["历史","li-shi"], ["自然","zi-ran"], ["音乐","yin-le"],
+      ["剧情","ju-qing"], ["美食","mei-shi"], ["社会","she-hui"], ["犯罪","fan-zui"], ["动物","dong-wu"],
+      ["人性","ren-xing"], ["政治","zheng-zhi"], ["科普","ke-pu"], ["环保","huan-bao"], ["纪实","ji-shi"],
+      ["冒险","mao-xian"], ["战争","zhan-zheng"], ["人生","ren-sheng"], ["女性","nv-xing"], ["短片","duan-pian"],
+      ["运动","yun-dong"], ["同性","tong-xing"], ["艺术","yi-shu"], ["真人秀","zhen-ren-xiu"], ["文化","wen-hua"],
+      ["人文","ren-wen"], ["喜剧","xi-ju"], ["饮食","yin-shi"], ["体育","ti-yu"], ["科学","ke-xue"],
+      ["温情","wen-qing"], ["文艺","wen-yi"], ["医疗","yi-liao"], ["灾难","zai-nan"], ["教育","jiao-yu"],
+      ["生活","sheng-huo"], ["家庭","jia-ting"], ["海洋","hai-yang"], ["宗教","zong-jiao"], ["励志","li-zhi"],
+      ["LGBT","lgbt"], ["探险","tan-xian"], ["儿童","er-tong"], ["商业","shang-ye"], ["青春","qing-chun"],
+      ["食物","shi-wu"], ["医学","yi-xue"], ["经典","jing-dian"], ["宇宙","yu-zhou"], ["悬疑","xuan-yi"]
+    ]
+  }
+}

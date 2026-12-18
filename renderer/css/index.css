@@ -124,13 +124,26 @@
   margin-bottom: 16px;
   display: flex; flex-direction: column; gap: 10px;
 }
+.filter-panel:has(.fmore) { max-height: 46vh; overflow-y: auto; }
 .filter-row { display: flex; gap: 8px; align-items: flex-start; }
 .filter-row .fkey {
   flex: 0 0 64px;
   font-size: 12.5px; color: var(--text-3);
   padding: 5px 0;
 }
-.filter-row .fvals { display: flex; flex-wrap: wrap; gap: 6px; }
+.filter-row .fvals { display: flex; flex: 1; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.filter-row .fmore {
+  padding: 5px 6px;
+  background: none; border: none; border-radius: 6px;
+  color: var(--text-2); font-size: 12px; cursor: pointer;
+}
+.filter-row .fmore:hover { background: var(--bg-3); color: var(--text-1); }
+.filter-row .fmore::after {
+  content: ''; display: inline-block; width: 5px; height: 5px;
+  margin: 0 2px 3px 7px; transform: rotate(45deg);
+  border: solid currentColor; border-width: 0 1px 1px 0;
+}
+.filter-row .fmore[aria-expanded="true"]::after { transform: rotate(225deg); margin-bottom: 0; }
 .filter-row .fval {
   padding: 4px 11px;
   border-radius: 6px;

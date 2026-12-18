@@ -114,6 +114,18 @@ export function buildProxyUrl(rawUrl, header, extraParams = '') {
   return `/api/stream?url=${encodeURIComponent(rawUrl)}&headers=${headers}${extraParams}`;
 }
 
+// 豆瓣等导航站的 msearch 条目只携带片名，没有详情和播放线路。
+export function searchTitle(item) {
+  const id = String(item?.vod_id ?? '');
+  return id.startsWith('msearch:') ? id.slice(8).trim() || item.vod_name || '' : '';
+}
+
+// 识别豆瓣脚本的海报后缀，仅将其用于指定的公开图片域名。
+export function posterUrl(raw) {
+  const match = /^(https:\/\/img\d*\.doubanio\.com\/[^@\s]+)@Referer=https:\/\/movie\.douban\.com\/$/i.exec(raw);
+  return match ? buildProxyUrl(match[1], { Referer: 'https://movie.douban.com/' }) : raw;
+}
+
 export function isHlsUrl(url, format) {
   return url.includes('.m3u8') || /mpegurl/i.test(format || '');
 }

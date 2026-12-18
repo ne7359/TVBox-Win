@@ -19,6 +19,7 @@ body { background: var(--bg-1); }
   cursor: default;
 }
 .stage.hide-cursor { cursor: none; }
+.stage.hide-cursor .ctrls { cursor: default; }
 
 .mpv-output {
   position: absolute;
@@ -134,6 +135,12 @@ body { background: var(--bg-1); }
   transition: opacity var(--dur-3), transform var(--dur-3);
 }
 .ctrls.away { opacity: 0; transform: translateY(8px); pointer-events: none; }
+/* 用户选择和片源可用性各自生效。单音轨、预取等状态更新不能覆盖用户的选择。 */
+.control-off, #pgBuffer.control-off + #pgPrefetch,
+.ctrl-row:not(:has(> :not(.grow, .hidden, .control-off))),
+.ctrls:has(> .progress-wrap.control-off):not(:has(.ctrl-row > :not(.grow, .hidden, .control-off))) {
+  display: none !important;
+}
 
 .progress-wrap { position: relative; padding: 6px 0 8px; cursor: pointer; }
 .progress {
@@ -447,6 +454,53 @@ button.cm-item { background: transparent; border: 0; width: 100%; text-align: le
 }
 .is-webfs .p-layout,
 :fullscreen .p-layout { padding-top: 0; }
+/* 本片的片头片尾 */
+#btnSkipSegments.active { color: var(--accent); border-color: var(--accent); }
+#skipDialog {
+  width: min(404px, calc(100vw - 28px));
+  max-height: calc(100vh - var(--tbh) - 24px);
+  padding: 22px;
+  overflow: auto;
+  background: var(--bg-1);
+  color: var(--text-1);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-2);
+  -webkit-app-region: no-drag;
+}
+#skipDialog::backdrop { background: rgb(0 0 0 / 55%); }
+#skipHeading { margin: 0 0 12px; font-size: 18px; }
+#skipTitle { font-size: 14px; font-weight: 600; }
+#skipDialog p { margin: 0; color: var(--text-2); font-size: 12px; line-height: 1.6; }
+#skipDialog #skipScope { margin: 4px 0 18px; }
+.skip-row {
+  display: grid;
+  grid-template-columns: auto minmax(62px, 88px) 1fr auto;
+  align-items: center; gap: 8px;
+  margin-bottom: 12px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.skip-row .input { min-width: 0; padding: 7px 9px; font-variant-numeric: tabular-nums; }
+.skip-row > span { color: var(--text-2); }
+.skip-row .btn { min-height: 32px; font-variant-numeric: tabular-nums; }
+.skip-row .btn span { min-width: 48px; text-align: right; }
+#skipDialog #skipError:not(:empty) { margin-top: 8px; color: var(--err); }
+.skip-actions { border-top: 1px solid var(--line); padding-top: 16px; margin-top: 16px; }
+#resetSkipSegments { margin-right: auto; }
+@media (max-width: 700px) {
+  .tb-actions { gap: 4px; }
+  .tb-btn { padding: 5px 7px; white-space: nowrap; }
+}
+@media (max-width: 390px) {
+  #skipDialog { padding: 16px; }
+  .skip-row { grid-template-columns: auto 1fr auto; }
+  .skip-row .btn { grid-column: 1 / -1; }
+  .skip-actions { gap: 6px; flex-wrap: wrap; }
+  .skip-actions .btn { padding-inline: 9px; }
+}
+
+/* 网页全屏 */
 .is-webfs .titlebar,
 :fullscreen .titlebar {
   position: fixed; top: 0; left: 0; right: 0; z-index: 60;

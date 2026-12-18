@@ -1,6 +1,15 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
+test('QTM 播放条保留片头尾与底部置顶/信息/剧集，无定位当前与上游播放控制按钮', () => {
+  const fs = require('node:fs');
+  const html = fs.readFileSync(require('node:path').join(__dirname, '../renderer/player.html'), 'utf8');
+  for (const id of ['btnSkip', 'btnPin', 'btnInfo', 'btnPanel']) assert(html.includes(`id="${id}"`), id);
+  assert(!html.includes('btnLocate') && !html.includes('btnControls') && !html.includes('btnSkipSegments'));
+  assert(html.indexOf('id="btnPin"') < html.indexOf('id="btnRotate"'));
+  assert(html.includes('>信息</button>'));
+});
+
 test('播放上下文往返保留中文和长剧集列表，兼容旧窗口的双参数链接', async () => {
   const { encodePayload, readPayload } = await import('../renderer/js/player-context.js');
   const item = { mode: 'detail', vodId: 'abc?name=中文&v=1', vodName: '第 1 集 🎬', lines: ['剧集'.repeat(12000)] };

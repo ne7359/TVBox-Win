@@ -215,7 +215,10 @@ async function startServer(opts = {}) {
   srv.listen(transport.socketPath(transport.GATEWAY));
   await require('node:events').once(srv, 'listening');
   server = srv;
-  extEngine.init({ backendUrl: BACKEND_URL, gatewayUrl: gatewayURL() });
+  extEngine.init({
+    backendUrl: BACKEND_URL, gatewayUrl: gatewayURL(),
+    readLocalConfig: url => require('./source-import').readLocalConfig(opts.profile, url)
+  });
   cacheSweep = setInterval(() => pruneRespCache().catch(() => {}), 3600e3).unref();
 }
 

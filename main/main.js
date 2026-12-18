@@ -572,7 +572,6 @@ let profileStore;
 ipcMain.on('app:profile', (e, request) => {
   try {
     if (!appProtocol.applicationFrame(e)) throw Error('非应用窗口');
-    profileStore ||= require('./profile').profile(dataRoot());
     e.returnValue = profileStore(request);
   } catch (err) { e.returnValue = { error: err.message }; }
 });
@@ -690,7 +689,10 @@ app.whenReady().then(async () => {
   const backendBridge = require('./backend-bridge');
   backendBridge.init({ dataRoot: dataRoot() });
   try {
-    await startServer({ dataRoot: dataRoot() });
+    profileStore = require('./profile').profile(dataRoot());
+    await startServer({ dataRoot: dataRoot(), profile: profileStore });
+    require('./source-import').initSourceImport({ ipcMain });
+    require('./backup-import').initBackupImport({ ipcMain, root: dataRoot(), profile: profileStore });
     appProtocol.install(session.defaultSession);
     require('./mpv').init(ipcMain, app.getPath('temp'));
   } catch (e) {

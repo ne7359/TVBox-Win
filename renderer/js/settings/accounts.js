@@ -1,5 +1,5 @@
 import { $, el, toast, openModal, closeModal } from '../ui.js';
-import { api } from './api.js';
+import { api, busyAction } from './api.js';
 
 // ===================== 网盘账号 =====================
 const PROVIDERS = [
@@ -11,23 +11,23 @@ const PROVIDERS = [
   { id: 'baidu', name: '百度网盘', icon: '🔴', qr: 'baidu', manual: true,
     fields: [{ key: 'cookie', label: 'Cookie', type: 'textarea' }] },
   { id: 'pan115', name: '115 网盘', icon: '🟢', qr: 'pan115', manual: true,
-    fields: [{ key: 'cookie', label: 'Cookie', type: 'textarea' }] },
-  { id: 'pan123', name: '123 网盘', icon: '🟡', account: true,
+    fields: [{ key: 'cookie', label: 'Cookie', type: 'textarea', path: '/pan115/cookie' }] },
+  { id: 'pan123', name: '123 网盘', icon: '🟡', account: { path: '/pan123/account', clear: '清除账号和密码' },
     fields: [{ key: 'account', label: '账号' }, { key: 'password', label: '密码', type: 'password' }] },
   { id: 'pan123ziyuan', name: '123 分享社区', icon: '🟤',
     fields: [{ key: 'cookie', label: 'Cookie（pan1.me）', type: 'textarea' }] },
-  { id: 'pan189', name: '天翼云盘', icon: '🟠', qr: 'pan189', manual: true, sms: 'pan189', account: { path: '/pan189/account' },
-    fields: [{ key: 'cookie', label: 'Cookie', type: 'textarea' }, { key: 'account', label: '账号' }, { key: 'password', label: '密码', type: 'password' }] },
+  { id: 'pan189', name: '天翼云盘', icon: '🟠', qr: 'pan189', manual: true, sms: 'pan189', account: { path: '/pan189/account', clear: '清除账号和 Cookie' },
+    fields: [{ key: 'cookie', label: 'Cookie', type: 'textarea', path: '/pan189/cookie' }, { key: 'account', label: '账号' }, { key: 'password', label: '密码', type: 'password' }] },
   { id: 'new139', name: '移动云盘', icon: '🔵', sms: 'new139',
     fields: [{ key: 'session', label: '会话（自动）', type: 'textarea', readonly: true }] },
   { id: 'guangya', name: '光鸭网盘', icon: '🦆', qr: 'guangya', manual: true, sms: 'guangya',
-    fields: [{ key: 'token', label: 'Token（JSON）', type: 'textarea' }] },
+    fields: [{ key: 'token', label: 'Token（JSON）', type: 'textarea', path: '/guangya/token' }] },
   { id: 'thunder', name: '迅雷云盘', icon: '⚡', sms: 'thunder',
-    fields: [{ key: 'config', label: 'thunderCfg（JSON）', type: 'textarea' }] },
+    fields: [{ key: 'config', label: 'thunderCfg（JSON）', type: 'textarea', path: '/thunder/config', clearPath: '/thunder' }] },
   { id: 'woniu4k', name: '蜗牛影视', icon: '🐌', verifyLogin: true,
     fields: [{ key: 'account', label: '账号' }, { key: 'password', label: '密码', type: 'password' }, { key: 'cookie', label: 'Cookie', type: 'textarea' }] },
   { id: 'bili', name: '哔哩哔哩', icon: '📺', qr: 'bili', qrDedicated: true, manual: true,
-    fields: [{ key: 'cookie', label: 'Cookie', type: 'textarea' }] }
+    fields: [{ key: 'cookie', label: 'Cookie', type: 'textarea', path: '/bili/cookie' }] }
 ];
 
 let panStatus = null, panCreds = null;
@@ -71,8 +71,8 @@ function openProvider(p) {
   if (p.qr) {
     const qrBox = el('div', { class: 'qr-box hidden', id: 'qrBox' });
     body.append(el('div', { class: 'row', style: { marginBottom: '10px' } },
-      el('button', { class: 'btn primary', onclick: () => startQr(p, p.qr) }, '扫码登录'),
-      ...(p.qrAlt || []).map(a => el('button', { class: 'btn', onclick: () => startQr(p, a.provider) }, a.label)),
+      el('button', { class: 'btn primary', onclick: busyAction(() => startQr(p, p.qr)) }, '扫码登录'),
+      ...(p.qrAlt || []).map(a => el('button', { class: 'btn', onclick: busyAction(() => startQr(p, a.provider)) }, a.label)),
       p.manual ? el('span', { class: 'muted', style: { fontSize: '12px' } }, '（扫码后需手动确认）') : null
     ));
     body.append(qrBox);
@@ -91,85 +91,96 @@ function openProvider(p) {
     if (f.type === 'textarea') input.value = val;
     if (f.readonly) input.readOnly = true;
     fieldInputs[f.key] = input;
-    body.append(el('div', { class: 'pv-form-row' },
-      el('label', {}, f.label),
-      input,
-      el('button', { class: 'btn sm', onclick: async () => {
+    const row = el('div', { class: 'pv-form-row' }, el('label', {}, f.label), input);
+    body.append(row);
+    // 123、天翼的账密必须成对提交。移动云盘的会话由短信登录创建。
+    if (f.readonly || (p.account && (f.key === 'account' || f.key === 'password'))) continue;
+    const path = f.path || `/credential/${p.id}/${f.key}`;
+    row.append(
+      el('button', { class: 'btn sm', onclick: busyAction(async () => {
+        if (!input.value.trim()) return toast(`请输入${f.label}，或点击清除`, 'warn');
         try {
-          await api(`/credential/${p.id}/${f.key}`, 'PUT', { value: input.value });
+          await api(path, 'PUT', { value: input.value });
           toast(`已保存 ${f.label}`, 'ok');
-          refreshPans();
+          await refreshPans();
         } catch (e) { toast(`保存失败：${e.message}`, 'err'); }
-      } }, '保存'),
-      el('button', { class: 'btn sm danger', onclick: async () => {
-        if (!input.value) return;
+      }) }, '保存'),
+      el('button', { class: 'btn sm danger', onclick: busyAction(async () => {
+        if (p.id === 'thunder' && !confirm('确定清除迅雷登录？')) return;
         try {
-          await api(`/credential/${p.id}/${f.key}`, 'DELETE');
+          await api(f.clearPath || path, 'DELETE');
           input.value = '';
           toast(`已清除 ${f.label}`, 'ok');
-          refreshPans();
+          await refreshPans();
         } catch (e) { toast(`清除失败：${e.message}`, 'err'); }
-      } }, '清除')
-    ));
+      }) }, '清除')
+    );
   }
 
   // 账号密码登录（带验证码：蜗牛）
-  if (p.account) {
+  if (p.account || p.verifyLogin) {
     const row = el('div', { class: 'row', style: { marginTop: '10px' } });
     if (p.verifyLogin) {
       const capImg = el('img', { style: { height: '36px', borderRadius: '6px', display: 'none' } });
       const capInput = el('input', { class: 'input', placeholder: '验证码', style: { width: '110px' } });
       const taskIdHolder = { v: '' };
       row.append(
-        el('button', { class: 'btn', onclick: async () => {
+        el('button', { class: 'btn', onclick: busyAction(async () => {
           try {
             const r = await api('/woniu4k/verify');
             taskIdHolder.v = r.data.taskId;
             capImg.src = r.data.image;
             capImg.style.display = 'block';
           } catch (e) { toast(`获取验证码失败：${e.message}`, 'err'); }
-        } }, '获取验证码'),
+        }) }, '获取验证码'),
         capImg, capInput,
-        el('button', { class: 'btn primary', onclick: async () => {
+        el('button', { class: 'btn primary', onclick: busyAction(async () => {
           try {
             await api('/woniu4k/login', 'PUT', {
-              account: (fieldInputs.account && fieldInputs.account.value) || creds.account || '',
-              password: (fieldInputs.password && fieldInputs.password.value) || creds.password || '',
+              account: fieldInputs.account.value,
+              password: fieldInputs.password.value,
               verify: capInput.value, taskId: taskIdHolder.v
             });
             toast('蜗牛登录成功', 'ok'); closeModal($('#provOverlay')); refreshPans();
           } catch (e) { toast(`登录失败：${e.message}`, 'err'); }
-        } }, '登录')
+        }) }, '登录')
       );
       body.append(el('div', { class: 'pv-form-row' }, el('label', {}, '验证码登录'), row));
-    } else if (p.sms && p.account && p.id === 'pan189') {
-      // 天翼账密登录（可能触发短信）
-      const accInput = fieldInputs.account;
-      const pwdInput = fieldInputs.password;
-      if (!accInput || !pwdInput) { console.warn('[prov] pan189 缺少账号/密码字段'); }
-      row.append(el('button', { class: 'btn primary', onclick: async () => {
+    } else {
+      row.append(el('button', { class: 'btn primary', onclick: busyAction(async () => {
+        const account = fieldInputs.account.value.trim(), password = fieldInputs.password.value.trim();
+        if (!account || !password) return toast('请输入账号和密码', 'warn');
         try {
-          const r = await api('/pan189/account', 'PUT', { account: (accInput || {}).value || '', password: (pwdInput || {}).value || '' });
+          const r = await api(p.account.path, 'PUT', { account, password });
           if (r && r.sms) { toast('需要短信验证，请在短信登录区完成', 'warn', 4000); }
-          else { toast('已保存/登录', 'ok'); closeModal($('#provOverlay')); refreshPans(); }
+          else { toast('已保存并登录', 'ok'); closeModal($('#provOverlay')); await refreshPans(); }
         } catch (e) { toast(`失败：${e.message}`, 'err'); }
-      } }, '账号登录'));
+      }) }, '保存并登录'),
+      el('button', { class: 'btn danger', onclick: busyAction(async () => {
+        if (!confirm(`确定要${p.account.clear}吗？`)) return;
+        try {
+          await api(p.account.path, 'DELETE');
+          for (const input of Object.values(fieldInputs)) input.value = '';
+          toast('已清除', 'ok');
+          await refreshPans();
+        } catch (e) { toast(`清除失败：${e.message}`, 'err'); }
+      }) }, p.account.clear));
       body.append(el('div', { class: 'pv-form-row' }, el('label', {}, '账密登录'), row));
     }
   }
 
   // 短信登录区
   if (p.sms) {
-    body.append(buildSmsFlow(p));
+    body.append(buildSmsFlow(p, fieldInputs));
   }
 
   // 清除全部
   if (p.clearAll) {
-    foot.append(el('button', { class: 'btn danger', onclick: async () => {
+    foot.append(el('button', { class: 'btn danger', onclick: busyAction(async () => {
       if (!confirm(`确定${p.clearAll.label}？`)) return;
       try { await api(p.clearAll.path, 'DELETE'); toast('已清除', 'ok'); closeModal($('#provOverlay')); refreshPans(); }
       catch (e) { toast(`失败：${e.message}`, 'err'); }
-    } }, p.clearAll.label));
+    }) }, p.clearAll.label));
   }
   foot.append(el('button', { class: 'btn primary', onclick: () => { closeModal($('#provOverlay')); refreshPans(); } }, '完成'));
   openModal($('#provOverlay'));
@@ -197,7 +208,7 @@ async function startQr(p, provider) {
       : '请用对应 App 扫码，确认后自动完成…'));
     const taskId = r.taskId;
     if (p.manual) {
-      box.append(el('button', { class: 'btn primary', onclick: () => pollQr(p, provider, taskId, true) }, '我已扫码确认'));
+      box.append(el('button', { class: 'btn primary', onclick: busyAction(() => pollQr(p, provider, taskId, true)) }, '我已扫码确认'));
     } else {
       pollQrLoop(p, provider, taskId);
     }
@@ -259,69 +270,81 @@ async function pollQr(p, provider, taskId, manual) {
 }
 
 // ---- 短信流程 ----
-function buildSmsFlow(p) {
+function buildSmsFlow(p, fieldInputs) {
   const wrap = el('div', { style: { marginTop: '14px', borderTop: '1px solid var(--line)', paddingTop: '14px' } });
   wrap.append(el('div', { class: 'muted', style: { fontSize: '12px', marginBottom: '10px' } }, '📱 短信登录'));
-  const phone = el('input', { class: 'input', placeholder: '手机号', style: { width: '160px' } });
   const code = el('input', { class: 'input', placeholder: '验证码', style: { width: '110px' } });
+  if (p.sms === 'pan189') {
+    // 天翼由账号登录触发短信，没有单独的发送接口。
+    wrap.append(el('div', { class: 'row' }, code,
+      el('button', { class: 'btn primary', onclick: busyAction(async () => {
+        if (!code.value.trim()) return toast('请先使用账号登录，再输入短信验证码', 'warn');
+        try {
+          await api('/pan189/sms/login', 'POST', { code: code.value.trim() });
+          toast('登录成功', 'ok');
+          closeModal($('#provOverlay'));
+          await refreshPans();
+        } catch (e) { toast(`登录失败：${e.message}`, 'err'); }
+      }) }, '验证短信')));
+    return wrap;
+  }
+  const phone = el('input', { class: 'input', placeholder: '手机号', style: { width: '160px' } });
   const row = el('div', { class: 'row wrap' }, phone);
   const extra = el('div', {});
-  const loginHeadersHolder = { v: null };
-  const captchaHolder = { url: '', headers: null };
+  let loginHeaders = null, taskId = '';
 
-  row.append(el('button', { class: 'btn', onclick: async () => {
+  row.append(el('button', { class: 'btn', onclick: busyAction(async () => {
     try {
       extra.innerHTML = '';
       if (p.sms === 'new139') {
         const r = await api('/new139/sms/send', 'POST', { phone: phone.value });
+        loginHeaders = r.loginHeaders || null;
         if (r.captchaUrl) {
-          captchaHolder.url = r.captchaUrl;
-          captchaHolder.headers = r.loginHeaders || null;
           const frame = el('iframe', { src: r.captchaUrl, style: { width: '100%', height: '260px', border: 'none', borderRadius: '10px', background: '#fff' } });
           extra.append(el('div', { class: 'muted', style: { fontSize: '12px', margin: '8px 0' } }, '检测到滑块验证，请在下方完成后再输入短信验证码：'), frame);
         }
-        loginHeadersHolder.v = r.loginHeaders || captchaHolder.headers;
-        toast('验证码已发送', 'ok');
+      } else if (p.sms === 'guangya') {
+        const r = await api('/guangya/sms/send', 'POST', { phone: phone.value });
+        taskId = r.taskId;
       } else {
-        const r = await api(`/${p.sms}/sms/send`, 'POST', p.sms === 'guangya' ? { phone: phone.value } : { mobile: phone.value, phone: phone.value });
-        if (p.sms === 'guangya') { window.__gyTaskId = r.taskId; }
-        toast('验证码已发送', 'ok');
+        await api('/thunder/sms/send', 'POST', { mobile: phone.value });
       }
+      toast('验证码已发送', 'ok');
     } catch (e) { toast(`发送失败：${e.message}`, 'err'); }
-  } }, '发送验证码'));
+  }) }, '发送验证码'));
   row.append(code);
-  row.append(el('button', { class: 'btn primary', onclick: async () => {
+  row.append(el('button', { class: 'btn primary', onclick: busyAction(async () => {
     try {
       if (p.sms === 'new139') {
-        await api('/new139/login', 'POST', { phone: phone.value, code: code.value, headers: loginHeadersHolder.v });
+        await api('/new139/login', 'POST', { phone: phone.value, code: code.value, headers: loginHeaders });
       } else if (p.sms === 'guangya') {
-        await api('/guangya/sms/login', 'POST', { taskId: window.__gyTaskId, code: code.value });
+        if (!taskId) return toast('请先发送验证码', 'warn');
+        await api('/guangya/sms/login', 'POST', { taskId, code: code.value });
       } else {
-        await api(`/${p.sms}/sms/login`, 'POST', { code: code.value, mobile: phone.value, phone: phone.value });
+        await api('/thunder/sms/login', 'POST', { code: code.value });
       }
       toast('登录成功', 'ok');
       closeModal($('#provOverlay'));
-      refreshPans();
+      await refreshPans();
     } catch (e) { toast(`登录失败：${e.message}`, 'err'); }
-  } }, '登录'));
+  }) }, '登录'));
 
   if (p.sms === 'new139') {
-    row.append(el('button', { class: 'btn', onclick: async () => {
+    row.append(el('button', { class: 'btn', onclick: busyAction(async () => {
       try { await api('/new139/refresh', 'POST', {}); toast('已刷新登录态', 'ok'); } catch (e) { toast(`失败：${e.message}`, 'err'); }
-    } }, '刷新登录'));
-    row.append(el('button', { class: 'btn', onclick: async () => {
+    }) }, '刷新登录'));
+    row.append(el('button', { class: 'btn', onclick: busyAction(async () => {
       try { await api('/new139/device/reset', 'POST', {}); toast('设备信息已重建', 'ok'); } catch (e) { toast(`失败：${e.message}`, 'err'); }
-    } }, '重建设备'));
-    row.append(el('button', { class: 'btn danger', onclick: async () => {
+    }) }, '重建设备'));
+    row.append(el('button', { class: 'btn danger', onclick: busyAction(async () => {
       if (!confirm('确定清除移动云盘会话？')) return;
-      try { await api('/new139/session', 'DELETE'); toast('已清除', 'ok'); refreshPans(); } catch (e) { toast(`失败：${e.message}`, 'err'); }
-    } }, '清除会话'));
-  }
-  if (p.sms === 'thunder') {
-    row.append(el('button', { class: 'btn danger', onclick: async () => {
-      if (!confirm('确定清除迅雷登录？')) return;
-      try { await api('/thunder', 'DELETE'); toast('已清除', 'ok'); refreshPans(); } catch (e) { toast(`失败：${e.message}`, 'err'); }
-    } }, '清除迅雷登录'));
+      try {
+        await api('/new139/session', 'DELETE');
+        fieldInputs.session.value = '';
+        toast('已清除', 'ok');
+        await refreshPans();
+      } catch (e) { toast(`失败：${e.message}`, 'err'); }
+    }) }, '清除会话'));
   }
   wrap.append(row, extra);
   return wrap;

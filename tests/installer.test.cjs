@@ -24,6 +24,8 @@ test('安装保护：首次备份、重名避让、换目录恢复、卸载与�
       fs.rmSync(root,{recursive:true,force:true,maxRetries:4});
     }
   });
+  // 测试使用 INI 模拟 Unicode 注册表。先写 UTF-16 BOM，避免系统代码页改变路径。
+  fs.writeFileSync(path.join(root, 'test.ini'), '\uFEFF', 'utf16le');
   const text=fs.readFileSync(path.resolve(__dirname,'../build/installer.nsh'),'utf8')
     .replace(/WriteRegStr SHELL_CONTEXT/g,'WriteINIStr "$EXEDIR\\test.ini"')
     .replace(/ReadRegStr (\$\w+) (?:SHELL_CONTEXT|HKCU)/g,'ReadINIStr $1 "$EXEDIR\\test.ini"')
@@ -100,6 +102,9 @@ test('安装时确认退出，取消不动数据，后台窗口可退出且不�
     }
   });
   for (const dir of [old, target, other]) fs.mkdirSync(dir);
+  // 英文 Windows 上的默认 ANSI INI 无法保存下面的中文安装目录。
+  const testIni = path.join(root, 'test.ini');
+  fs.writeFileSync(testIni, '\uFEFF', 'utf16le');
   const build = path.resolve(__dirname, '../build');
   const installer = fs.readFileSync(path.join(build, 'installer.nsh'), 'utf8')
     .replace(/WriteRegStr SHELL_CONTEXT/g, 'WriteINIStr "$EXEDIR\\test.ini"')
@@ -153,6 +158,7 @@ test('安装时确认退出，取消不动数据，后台窗口可退出且不�
   for (const dir of [target, other]) fs.copyFileSync(process.execPath, path.join(dir, filename));
   const unrelated = await launch(path.join(other, filename), ['-e', stub], 'other-ready');
   assert.equal(simulate('manual', false), 0);
+  assert(fs.readFileSync(testIni, 'utf16le').includes('InstallLocation=' + old), '模拟注册表应完整保留旧版中文路径');
   const busy = await launch(path.join(target, filename), ['-e', stub], 'busy-ready');
   assert.equal(simulate('manual', false), 1602);
   assert.equal(simulate('silent'), 1618);

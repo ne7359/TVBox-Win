@@ -1,14 +1,16 @@
 import { el, fmtTime, attachImgFade } from '../ui.js';
 import { I } from '../icons.js';
+import { posterUrl, searchTitle } from '../spider.js';
 
 const arrow = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 5 7 7-7 7"/></svg>';
 const num = i => String(i).padStart(2, '0');
 const icon = svg => el('span', { class: 'feature-icon', 'aria-hidden': 'true', html: svg });
-const clean = value => String(value || '').replace(/<[^>]*>|&nbsp;/gi, ' ').replace(/\s+/g, ' ').trim();
+// 仅裁剪焦点位文案，保留原始条目供详情与播放使用。
+export const clean = value => String(value ?? '').slice(0, 2000).replace(/<[^<>]*>|&nbsp;/gi, ' ').replace(/\s+/g, ' ').trim();
 function cover(url) {
   const img = el('img', { alt: '', decoding: 'async' });
   attachImgFade(img);
-  img.src = url;
+  img.src = posterUrl(url);
   return img;
 }
 
@@ -33,7 +35,8 @@ export function createShowcase(host, actions) {
       if (index >= items.length) index = 0;
       draw();
     }, { once: true });
-    const main = el('button', { class: 'focus-cover', title: '播放 ' + name, 'data-feature': 'main', onclick: () => actions.play(item, site, source) }, poster);
+    const findOnly = !!searchTitle(item);
+    const main = el('button', { class: 'focus-cover', title: (findOnly ? '搜索 ' : '播放 ') + name, 'data-feature': 'main', onclick: () => actions.play(item, site, source) }, poster);
     const deck = el('div', { class: 'focus-deck' }, main);
     const cinema = document.body.dataset.skin === 'cinema';
     if (cinema) {
@@ -54,8 +57,9 @@ export function createShowcase(host, actions) {
       el('div', { class: 'focus-meta ellipsis' }, [...new Set(meta)].join('  ·  ') || (site.name || site.key)),
       note && note !== name ? el('p', { class: 'focus-note' }, note) : null,
       el('div', { class: 'focus-actions' },
-        el('button', { class: 'btn primary', 'data-feature': 'play', onclick: () => actions.play(item, site, source) }, icon(I.play), '立即播放'),
-        el('button', { class: 'btn find-more', 'data-feature': 'search', onclick: () => actions.find(name) }, icon(I.search), '搜同名')));
+        el('button', { class: 'btn primary', 'data-feature': 'play', onclick: () => actions.play(item, site, source) },
+          icon(findOnly ? I.search : I.play), findOnly ? '全网搜索' : '立即播放'),
+        !findOnly && el('button', { class: 'btn find-more', 'data-feature': 'search', onclick: () => actions.find(name) }, icon(I.search), '搜同名')));
     host.append(info, deck);
     if (n > 1 && cinema) {
       const pages = el('div', { class: 'focus-pages' });

@@ -181,6 +181,20 @@ async function test() {
     await peak('resume');
     console.log('PASS native audio switch, rendered and disabled embedded subtitles, 23s seek, 1.5x playback');
   }
+  if (process.env.TVBOX_TEST_SKIP) {
+    // 使用测试管道内的 32 秒 MP4，走真实的 mpv 控制与反馈。
+    await run(player, `video.pause(); btnSkip.click();
+      const inputs=document.querySelectorAll('#skipMenu .cm-input'); inputs[0].value='8'; inputs[1].value='6';
+      [...document.querySelectorAll('#skipMenu .cm-item')].find(b=>b.textContent==='保存手动时间').click(); video.currentTime=8; video.play();`);
+    await until(()=>run(player, "!video.seeking && Math.abs(video.currentTime-8)<1.5"));
+    await run(player, "video.currentTime=video.duration-4;video.play()");
+    await until(()=>run(player, "video.paused && !endedOverlay.classList.contains('hidden')"));
+    await run(player, 'btnReplay.click()');
+    await until(()=>run(player, '!video.paused && !video.seeking && video.currentTime>=7.9 && video.currentTime<11'));
+    await run(player, 'video.currentTime=2');
+    await until(()=>run(player, '!video.seeking && video.currentTime>2.4 && video.currentTime<4'));
+    console.log('PASS libmpv intro, auto outro, replay and manual seek back into opening');
+  }
   if (process.env.TVBOX_TEST_RECOVERY) {
     const crash=async()=>{
       const pid=[...children].find(([,name])=>name==='TVBoxPlayer.exe')?.[0];

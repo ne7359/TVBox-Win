@@ -23,6 +23,7 @@
     <button class="s-tab active" data-tab="pan"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M7 18a4.5 4.5 0 0 1-.4-9A6 6 0 0 1 18.3 10 3.8 3.8 0 0 1 17.5 18z"/></svg>网盘账号</button>
     <button class="s-tab" data-tab="sites"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m12 3 9 5-9 5-9-5z"/><path d="m4.5 12.5 7.5 4.2 7.5-4.2"/></svg>站源与播放</button>
     <button class="s-tab" data-tab="app"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M9 21h6M12 17v4"/></svg>应用设置</button>
+    <button class="s-tab" data-tab="controls"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7h4m6 0h8M3 17h8m6 0h4"/><circle cx="10" cy="7" r="3"/><circle cx="14" cy="17" r="3"/></svg>播放控制</button>
     <button class="s-tab" data-tab="downloads"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg>下载管理</button>
     <button class="s-tab" data-tab="data"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 3h11l4 4v14H5z"/><path d="M8 3v5h7V3M8 21v-7h8v7"/></svg>数据备份</button>
     <button class="s-tab" data-tab="about"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.6v.2"/></svg>关于</button>
@@ -102,6 +103,7 @@
       </div>
       <div class="card">
         <div class="card-head"><h3>播放偏好</h3></div><div id="playOptions"></div>
+        <div class="muted tip">跳过片头和片尾的时长请在播放条「片头尾」中设置，每部作品单独保存。</div>
         <div class="muted tip">首选音轨与字幕在下次播放时生效，手动为影片选过的轨道优先。</div>
         <div class="setting-row">本地音频组件<span class="grow"></span><span class="muted" id="componentState"></span><button class="btn sm" id="componentRetry">检查 / 重试</button></div>
         <div class="setting-row">源与接口缓存<span class="grow"></span><span class="muted" id="cacheSize"></span><button class="btn sm" id="btnCacheSize">刷新</button><button class="btn sm" id="clearCache">清除缓存</button></div>
@@ -142,7 +144,46 @@
       </div>
     </section>
 
-    <!-- ============ 数据备份 ============ -->
+    <!-- ============ 播放控制 ============ -->
+    <section class="s-page" id="tab-controls">
+      <div class="card">
+        <div class="card-head">
+          <h3>播放条与提示</h3><span class="grow"></span>
+          <button class="btn sm" id="resetControls" title="恢复本页的默认设置">恢复默认</button>
+        </div>
+        <div class="setting-row">
+          <span class="grow" id="barModeLabel">底部播放条</span>
+          <div class="bar-modes" role="radiogroup" aria-labelledby="barModeLabel">
+            <label><input type="radio" name="barMode" value="auto"><span>自动隐藏</span></label>
+            <label><input type="radio" name="barMode" value="always"><span>始终显示</span></label>
+            <label><input type="radio" name="barMode" value="hidden"><span>始终隐藏</span></label>
+          </div>
+        </div>
+        <div class="setting-row">
+          <label class="grow" for="barDelay">停止操作后显示时长</label>
+          <label class="control-check"><input type="checkbox" id="keepPaused">暂停时保持显示</label>
+          <input class="input" type="number" id="barDelay" min="0.5" max="60" step="0.1" aria-describedby="durationHint"> 秒
+        </div>
+        <div class="setting-row">
+          <label class="grow" for="osdDelay">操作提示显示时长</label>
+          <label class="control-check"><input type="checkbox" id="showOsd">显示音量、快进等提示</label>
+          <input class="input" type="number" id="osdDelay" min="0.5" max="60" step="0.1" aria-describedby="durationHint"> 秒
+        </div>
+        <div id="durationHint" class="muted">可设置 0.5 至 60 秒。修改会同步到已打开的播放器。</div>
+      </div>
+      <div class="card">
+        <div class="card-head"><h3>底部播放条</h3></div>
+        <div id="barItems" class="control-grid"></div>
+        <div class="muted tip">隐藏按钮后仍可用快捷键操作。音轨按钮仅在有多条音轨时显示。</div>
+        <div class="card-head">
+          <h3>顶部工具栏</h3><span class="grow"></span>
+          <label class="control-check"><input type="checkbox" id="showPlaylist">默认展开剧集面板</label>
+        </div>
+        <div id="titleItems" class="control-grid"></div>
+      </div>
+    </section>
+
+    <!-- ============ 下载管理 ============ -->
     <section class="s-page" id="tab-downloads">
       <div class="card"><div class="card-head"><h3>视频下载</h3><span class="grow"></span><button id="clearDownloads" class="btn sm">清除历史</button></div>
       <div class="muted tip">队列按顺序下载。请在退出应用前完成下载，历史仅保留文件名和下载结果。</div><div id="downloadsList"></div></div>

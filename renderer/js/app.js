@@ -4,14 +4,14 @@
  * 数据流：源配置 → 站点 → init/home/category/detail → 播放器窗口
  */
 import { $, $$, el, toast, fmtWhen, openModal, closeModal, bindOverlayClose, skeletonGrid } from './ui.js';
-import { safeFetchJson, getSpiderApiUrl, spiderCall } from './spider.js';
+import { safeFetchJson, getSpiderApiUrl, spiderCall, searchTitle } from './spider.js';
 import * as store from './store.js';
 import { createShowcase } from './home/showcase.js';
-import { sourceOf, stationId } from './home/discovery.js';
+import { prepareSites, sourceOf, stationId } from './home/discovery.js';
 import { initAppearancePanel } from './home/appearance-panel.js';
 import { initCards } from './home/cards.js';
 import { initLibrary } from './home/library.js';
-import { initSearch } from './home/search.js';
+import { initSearch, invalidateBuiltinSites } from './home/search.js';
 import { launchPlayerWindow, resumeInfo } from './player-context.js';
 import './home/share.js';
 import { I } from './icons.js';
@@ -30,6 +30,7 @@ const state = {
   loadingHome: false,
   view: 'home',
   searchCtl: null,
+  previewCtl: null,
   siteLoadGen: 0,
   srcLoadGen: 0
 };
@@ -136,7 +137,7 @@ function renderSourceMenu() {
       onclick: () => { selectSource(i); $('#sourceDrop').classList.remove('open'); }
     },
       el('span', { class: `badge ${badge.cls}` }, badge.label),
-      el('span', { class: 'di-name' }, s.name || s.url),
+      el('span', { class: 'di-name', title: s.name || s.url }, s.name || s.url),
       i === state.activeIdx ? el('span', { class: 'badge acc' }, '使用中') : null,
       el('span', {
         class: 'muted', title: '立即更新该源（绕过缓存）', style: { cursor: 'pointer', padding: '0 5px', display: 'inline-flex' },
@@ -158,7 +159,7 @@ function renderSourceMenu() {
           state.activeIdx = store.getActiveSourceIdx();
           renderSourceMenu();
           if (state.sources.length) selectSource(state.activeIdx);
-          else { state.srcLoadGen++; state.siteLoadGen++; state.config = null; state.site = null; updateSourcePill(); renderSiteMenu(); showNoSourceUI(); }
+          else { clearCurrentSource(); loadActiveSource(); }
         }
       }, '✕')
     ));
@@ -173,7 +174,7 @@ function updateSourcePill() {
   const s = state.sources[state.activeIdx];
   $('#sourceLabel').textContent = s ? (s.name || s.url) : '选择源配置';
   $('#footSourceInfo').textContent = s
-    ? `${s.name || s.url}${state.config && state.config.stats ? ` · ${state.config.stats.playable}/${state.config.stats.total} 站可播` : ''}`
+    ? `${s.name || s.url}${state.config && state.config.stats ? ` · 支持 ${state.config.stats.playable}/${state.config.stats.total} 站` : ''}`
     : '未加载源配置';
   if (window.tvboxNative && !appVersion) {
     window.tvboxNative.getAppInfo().then(info => {
@@ -183,6 +184,26 @@ function updateSourcePill() {
   } else if (appVersion) {
     $('#footVer').textContent = appVersion;
   }
+}
+
+// 切源、选站、手动进分类或刷新时，终止上一轮查找，避免它继续请求后面的分类。
+function beginSiteLoad() {
+  state.previewCtl?.abort();
+  state.previewCtl = null;
+  return ++state.siteLoadGen;
+}
+
+function clearCurrentSource() {
+  beginSiteLoad();
+  state.loadingHome = false;
+  state.site = state.config = null;
+  state.tid = state.tidName = '';
+  state.classes = [];
+  state.filters = {};
+  state.extend = {};
+  state.page = state.pagecount = 1;
+  $('#infiniteSentinel').classList.add('hidden');
+  renderSiteMenu();
 }
 
 function selectSource(idx, opts = {}) {
@@ -195,13 +216,10 @@ function selectSource(idx, opts = {}) {
       return ok;
     });
   }
-  state.siteLoadGen++;
-  state.loadingHome = false;
+  clearCurrentSource();
   state.activeIdx = idx;
   store.setActiveSourceIdx(idx);
   store.setActiveSiteKey('');
-  state.site = null;
-  state.config = null;
   renderSourceMenu();
   if (state.view !== 'home') switchView('home');   // 切源后回到首页视图，让变化可见
   return loadActiveSource(opts);
@@ -242,6 +260,8 @@ function showSourceErrorUI(src, msg) {
     )));
 }
 
+const isBuiltinSource = url => url === 'builtin://node' || url?.endsWith('.js.md5');
+
 /**
  * 加载当前源。策略：缓存优先秒开 → 后台拉取最新 → 静默更新站点列表。
  * opts.force=true 时带 refresh=1 强制绕过引擎缓存。
@@ -278,10 +298,11 @@ async function loadActiveSource(opts = {}) {
 
   try {
     let sites = [], lives = [], stats = null, warnings = [];
-    if (url.endsWith('.js.md5') || url === 'builtin://node') {
+    if (isBuiltinSource(url)) {
       const data = await safeFetchJson('/api/config', null, 15000);
       const cfgRoot = data.video || data;
-      sites = (cfgRoot.sites || []).map(s => ({ ...s, _ok: true }));
+      if (!Array.isArray(cfgRoot.sites)) throw Error(data.error || '内置站点列表格式错误');
+      sites = cfgRoot.sites.map(s => ({ ...s, _ok: true }));
       lives = (cfgRoot.lives || []);
       stats = { total: sites.length, playable: sites.length, unsupported: 0 };
     } else if (url.startsWith('local://')) {
@@ -313,12 +334,19 @@ async function loadActiveSource(opts = {}) {
         sites = (cfg.sites || []).map(s => ({ ...s, _ext: true, _extSrc: url, _ok: null }));
       }
     }
-    if (!sites.length && cached && cached.sites && cached.sites.length) {
+    if (!sites.length && cached?.sites?.length && !opts.sitesChanged) {
       // 远端异常返回空列表时保底用缓存
       throw new Error('远端返回空站点列表');
     }
     if (!sites.length) {
       if (srcStale()) return false;
+      if (opts.sitesChanged) {
+        // 用户主动停用所有站点时，不能继续从旧缓存恢复列表。
+        clearCurrentSource();
+        store.setSourceCache(url, { sites: [], lives, stats });
+        updateSourcePill();
+        spotlight.clear();
+      }
       // 该源确实没有可用站点：清掉加载占位，给出明确提示
       $('#homeNotice').innerHTML = '';
       $('#homeGridHost').innerHTML = '';
@@ -357,20 +385,21 @@ async function loadActiveSource(opts = {}) {
 }
 
 /** 应用站点配置：保持当前站点选中（后台刷新不打断浏览），否则自动挑选 */
-function applyConfig(sites, lives, stats, warnings, sourceUrl, updatedAt, fromCache) {
+function applyConfig(list, lives, stats, warnings, sourceUrl, updatedAt, fromCache) {
   const prevKey = state.site ? (state.site.key || state.site.name) : null;
+  const { sites, site } = prepareSites(list, prevKey || store.getActiveSiteKey());
   state.config = { sites, lives, parses: [], stats, warnings, sourceUrl, updatedAt };
+  updateSourcePill();
   if (warnings && warnings.length && !fromCache) toast(warnings[0], '', 3200);
-  renderSiteMenu();
-  const prev = prevKey ? sites.find(s => (s.key || s.name) === prevKey) : null;
-  if (prev) {
-    // 后台刷新：保持当前站点（仅更新引用与统计），不打断浏览
-    state.site = prev;
-    updateSitePill();
-    updateSourcePill();
-  } else {
-    autoPickSite();
+  // 首次加载、站点变更或缓存中的锁定状态已变化时，重新加载首页。
+  const lockChanged = (site?._ok === false) !== (state.site?._ok === false);
+  if (site && (!state.site || (site.key || site.name) !== prevKey || lockChanged)) {
+    selectSite(site, { activate: false });
+    return;
   }
+  state.site = site || null;
+  renderSiteMenu();
+  updateSitePill();
 }
 
 function showNoSourceUI() {
@@ -410,8 +439,12 @@ function renderSiteMenu() {
     const flag = s._ok === false ? '🔒' : (s._ok === true ? '✓' : '·');
     menu.append(el('div', {
       class: `dropdown-item ${state.site && s.key === state.site.key ? 'active' : ''}`,
-      title: s._ok === false ? (s._reason || '需安卓 Dex 引擎') : s.name,
-      onclick: () => { selectSite(s); $('#siteDrop').classList.remove('open'); }
+      title: s._ok === false ? (s._reason || 'Windows 版暂不支持该站点') : s.name,
+      onclick: () => {
+        $('#siteDrop').classList.remove('open');
+        if (s._ok === false) return toast(s._reason || 'Windows 版暂不支持该站点', '', 4000);
+        selectSite(s);
+      }
     },
       el('span', { class: 'di-name' }, `${flag} ${s.name || s.key}`),
       s.searchable === 0 ? el('span', { class: 'badge gray' }, '不可搜') : null
@@ -419,29 +452,19 @@ function renderSiteMenu() {
   }
 }
 
-function autoPickSite() {
-  const sites = currentSites();
-  if (!sites.length) { state.site = null; updateSitePill(); return; }
-  const savedKey = store.getActiveSiteKey();
-  let pick = savedKey ? sites.find(s => (s.key || s.name) === savedKey) : null;
-  if (!pick) pick = sites.find(s => s._ok !== false && (s.api || s._ext));
-  if (!pick) pick = sites[0];
-  selectSite(pick);
-}
-
 function updateSitePill() {
   $('#siteLabel').textContent = state.site ? (state.site.name || state.site.key) : '站点';
   $('#siteBtn').disabled = !state.site;
 }
 
-function selectSite(site) {
+function selectSite(site, { activate = true } = {}) {
   state.site = site;
   state.tid = ''; state.extend = {};
   state.classes = []; state.filters = {};
   store.setActiveSiteKey(site.key || site.name);
   updateSitePill();
   renderSiteMenu();
-  if (state.view !== 'home') switchView('home');
+  if (activate && state.view !== 'home') switchView('home');
   loadSiteHome();
 }
 
@@ -454,19 +477,19 @@ $('#btnAddSource').addEventListener('click', openAddSourceModal);
 $('#btnCloseAddSource').addEventListener('click', () => closeModal($('#addSourceOverlay')));
 bindOverlayClose($('#addSourceOverlay'));
 
-function addSource(name, url) {
-  const sources = store.addSource(name, url);
-  if (!sources) return false;
+function activateAdded(sources, firstIndex) {
   state.sources = sources;
   closeModal($('#addSourceOverlay'));
-  selectSource(sources.length - 1);
+  selectSource(firstIndex);
   store.broadcast('config-changed', {});
-  return true;
+  $('#newSourceName').value = ''; $('#newSourceUrl').value = '';
 }
-$('#btnSaveNewSource').addEventListener('click', () => {
-  const name = $('#newSourceName'), url = $('#newSourceUrl');
-  if (addSource(name.value.trim(), url.value.trim())) { name.value = ''; url.value = ''; }
-});
+function addSource(name, url) {
+  const sources = store.addSource(name, url);
+  if (sources) activateAdded(sources, sources.length - 1);
+}
+$('#btnSaveNewSource').addEventListener('click', () =>
+  addSource($('#newSourceName').value.trim(), $('#newSourceUrl').value.trim()));
 $('#btnAddCorpus').addEventListener('click', async() => {
   const info = await safeFetchJson('/api/ext/corpus_info', null, 5000).catch(() => null);
   addSource('内置 JS 源库' + (info?.corpusCount ? '（' + info.corpusCount + ' 站）' : ''), 'drpy-corpus://');
@@ -526,31 +549,93 @@ document.addEventListener('mousedown', (e) => {
 });
 
 // ===================== 首页 / 分类 =====================
+function homeVideos(data) {
+  return Array.isArray(data?.list)
+    ? data.list.filter(item => typeof item?.vod_name === 'string' && item.vod_name.trim())
+    : [];
+}
+
+// 按站点顺序逐个查第一页，同一分类只请求一次，不改动当前页、选中态或筛选条件。
+async function loadCategoryPreview(signal) {
+  const { site, classes, config } = state;
+  const categories = new Map();
+  for (const c of classes) {
+    if (!categories.has(c.type_id)) categories.set(c.type_id, c.type_name || c.type_id);
+  }
+  const host = $('#homeGridHost');
+  const status = el('div', { class: 'muted' });
+  host.replaceChildren(el('div', { class: 'detail-loading', role: 'status' },
+    el('div', { class: 'spinner' }), status));
+  let checked = 0, failed = 0;
+  for (const [tid, name] of categories) {
+    status.textContent = `正在查找推荐，加载「${name}」中（${++checked}/${categories.size}）…`;
+    try {
+      const data = await spiderCall(site, 'category', { tid, pg: 1, filter: true },
+        config.sourceUrl, 30000, signal);
+      if (signal.aborted) return;
+      if (data.error) { failed++; continue; }
+      const list = homeVideos(data);
+      if (list.length) return list;
+    } catch {
+      if (signal.aborted) return;
+      failed++;
+    }
+  }
+  const reason = failed === checked ? '所有分类都加载失败了，请检查网络或稍后重试。'
+    : failed ? `${failed} 个分类加载失败，其余分类没有返回影片。`
+    : `已查看全部 ${checked} 个分类，暂时没有影片。可稍后重试或切换站点。`;
+  host.replaceChildren(el('div', { class: 'notice-card' },
+    el('div', { class: 'nc-title' }, '暂时未能加载推荐'),
+    el('div', { class: 'nc-desc' }, reason),
+    el('button', { class: 'btn primary', onclick: () => loadSiteHome() }, '重试推荐')));
+}
+
 async function loadSiteHome(retried) {
   spotlight.clear();
   state.tid = ''; state.tidName = ''; state.extend = {}; state.page = state.pagecount = 1;
-  const gen = ++state.siteLoadGen;
+  const gen = beginSiteLoad();
   if (!state.site) return;
   $('#homeNotice').innerHTML = '';
   $('#categoryBar').innerHTML = '';
   $('#filterPanel').classList.add('hidden');
   $('#homeGridHost').innerHTML = '';
-  $('#homeGridHost').append(skeletonGrid(18));
   $('#infiniteSentinel').classList.add('hidden');
+  // 整份订阅都不支持时，没有可供自动选择的站点，无须发起 init/home。
+  if (state.site._ok === false) {
+    state.loadingHome = false;
+    $('#homeNotice').append(el('div', { class: 'notice-card' },
+      el('div', { class: 'nc-title' }, '该订阅暂无 Windows 版支持的站点'),
+      el('div', { class: 'nc-desc' }, '点击带锁的站点可查看原因。你可以切换订阅，或添加其他源。'),
+      el('button', { class: 'btn primary', onclick: openAddSourceModal }, '添加源')));
+    return;
+  }
+  const loading = el('div', { class: 'muted', role: 'status', hidden: true },
+    `正在加载「${state.site.name || state.site.key}」的推荐…`);
+  $('#homeGridHost').append(loading, skeletonGrid(18));
+  const slow = setTimeout(() => { loading.hidden = false; }, 2500);
   state.loadingHome = true;
   try {
     spiderCall(state.site, 'init', {}, state.config.sourceUrl, 20000).catch(() => {});
     const data = await spiderCall(state.site, 'home', {}, state.config.sourceUrl, 45000);
     if (gen !== state.siteLoadGen) return;
     if (data.error) throw new Error(data.error);
-    state.classes = data.class || [];
+    // 丢弃空分类，保留有效的数字 ID（包括 0），使补载和手动点击使用相同的 tid。
+    state.classes = Array.isArray(data.class) ? data.class
+      .filter(c => typeof c?.type_id === 'string' ? c.type_id.trim() : Number.isFinite(c?.type_id))
+      .map(c => ({ ...c, type_id: String(c.type_id).trim() })) : [];
     state.filters = data.filters || {};
     renderCategoryBar();
     renderFilterPanel();
-    spotlight.load(data.list || [], state.site, state.config.sourceUrl);
-    renderVideoCards(data.list || [], $('#homeGridHost'), true);
-    if (!(data.list || []).length) renderEmpty($('#homeGridHost'), '该站点首页暂无推荐内容');
     setViewTitle('');
+    let list = homeVideos(data);
+    if (!list.length && state.classes.length) {
+      state.previewCtl = new AbortController();
+      list = await loadCategoryPreview(state.previewCtl.signal);
+      if (gen !== state.siteLoadGen || !list) return;
+    }
+    spotlight.load(list, state.site, state.config.sourceUrl);
+    renderVideoCards(list, $('#homeGridHost'), true);
+    if (!list.length) renderEmpty($('#homeGridHost'), '该站点没有返回推荐或可浏览的分类，可尝试全网搜索或切换站点。');
   } catch (e) {
     if (gen !== state.siteLoadGen) return;
     const msg = e.name === 'AbortError' ? '站点请求超时' : e.message || String(e);
@@ -571,7 +656,11 @@ async function loadSiteHome(retried) {
     }
     renderSiteError(msg);
   } finally {
-    if (gen === state.siteLoadGen) state.loadingHome = false;
+    clearTimeout(slow);
+    if (gen === state.siteLoadGen) {
+      state.previewCtl = null;
+      state.loadingHome = false;
+    }
   }
 }
 
@@ -614,41 +703,68 @@ function renderCategoryBar() {
 
 function renderFilterPanel() {
   const panel = $('#filterPanel');
-  const fidFilters = state.filters[state.tid];
-  if (!state.tid || !fidFilters || !fidFilters.length) { panel.classList.add('hidden'); return; }
-  panel.classList.remove('hidden');
-  panel.innerHTML = '';
-  for (const group of fidFilters) {
-    const row = el('div', { class: 'filter-row' },
-      el('div', { class: 'fkey' }, group.name || group.key));
+  const groups = state.tid && state.filters[state.tid];
+  const focusedKey = document.activeElement?.closest('.filter-row')?.dataset.key;
+  panel.replaceChildren();
+  for (const group of Array.isArray(groups) ? groups : []) {
+    if (!group?.key || !Array.isArray(group.value) || !group.value.length) continue;
+    const name = group.name || group.key;
+    const row = el('div', { class: 'filter-row', 'data-key': group.key, role: 'group', 'aria-label': name },
+      el('div', { class: 'fkey' }, name));
     const vals = el('div', { class: 'fvals' });
-    for (const opt of (group.value || [])) {
-      const active = (state.extend[group.key] || '') === (opt.v || '');
-      vals.append(el('span', {
-        class: `fval ${active ? 'active' : ''}`,
+    const options = group.value.filter(Boolean);
+    // 原样显示站点选项。没有空值选项的组可再次点击选中项取消。
+    const canClear = !options.some(opt => (opt.v ?? '') === '');
+    for (const opt of options) {
+      const value = opt.v ?? '';
+      const active = (state.extend[group.key] ?? '') === value;
+      vals.append(el('button', {
+        class: `fval ${active ? 'active' : ''}`, 'aria-pressed': String(active),
         onclick: () => {
-          if (opt.v) state.extend[group.key] = opt.v;
-          else delete state.extend[group.key];
-          renderFilterPanel();
-          loadCategory(state.tid, state.tidName, { ...state.extend });
+          if (active && !canClear) return;
+          const next = { ...state.extend };
+          if (active || value === '') delete next[group.key];
+          else next[group.key] = value;
+          loadCategory(state.tid, state.tidName, next);
         }
       }, opt.n));
     }
     row.append(vals);
+    // 长列表折叠后仍保留选中项。隐藏的选项也从 Tab 顺序中移除。
+    const extra = [...vals.children].slice(8).filter(button => !button.classList.contains('active'));
+    if (extra.length) {
+      const more = el('button', { class: 'fmore' });
+      const expand = open => {
+        for (const button of extra) button.hidden = !open;
+        more.setAttribute('aria-expanded', String(open));
+        more.textContent = open ? '收起' : '展开';
+      };
+      more.onclick = event => {
+        const open = extra[0].hidden;
+        expand(open);
+        if (open && !event.detail) extra[0].focus();
+      };
+      expand(false);
+      row.append(more);
+    }
     panel.append(row);
+    if (row.dataset.key === focusedKey) vals.querySelector('.active')?.focus({ preventScroll: true });
   }
+  panel.classList.toggle('hidden', !panel.childElementCount);
 }
 
 async function loadCategory(tid, tidName, extend, append = false) {
   if (!append) spotlight.clear();
-  const gen = ++state.siteLoadGen;
+  const gen = beginSiteLoad();
   if (!state.site) return;
+  state.loadingHome = true;
   state.tid = tid; state.tidName = tidName || '';
   state.extend = extend || {};
-  renderCategoryBar();
-  renderFilterPanel();
-  setViewTitle(tidName ? `${tidName} · ` : '');
   if (!append) {
+    $('#homeNotice').replaceChildren();
+    renderCategoryBar();
+    renderFilterPanel();
+    setViewTitle(tidName ? `${tidName} · ` : '');
     state.page = 1; state.pagecount = 1;
     $('#homeGridHost').innerHTML = '';
     $('#homeGridHost').append(skeletonGrid(18));
@@ -662,6 +778,26 @@ async function loadCategory(tid, tidName, extend, append = false) {
     const data = await spiderCall(state.site, 'category', body, state.config.sourceUrl, 45000);
     if (gen !== state.siteLoadGen) return;
     if (data.error) throw new Error(data.error);
+    // 部分站点只在分类第一页下发筛选。按组更新，保留首页及上次请求提供的其他条件。
+    const incoming = Array.isArray(data.filters) ? data.filters : data.filters?.[tid];
+    if (Array.isArray(incoming) && incoming.length) {
+      const previous = state.filters[tid];
+      const merged = new Map();
+      const keep = !data.replaceFilters && Array.isArray(previous) ? previous : [];
+      for (const group of [...keep, ...incoming]) {
+        if (group?.key && Array.isArray(group.value) && group.value.length) merged.set(group.key, group);
+      }
+      const groups = [...merged.values()];
+      if (JSON.stringify(groups) !== JSON.stringify(previous)) {
+        state.filters = { ...state.filters, [tid]: groups };
+        renderFilterPanel();
+      }
+    }
+    if (!append && data.filterUnavailable && !state.filters[tid]?.length) {
+      $('#homeNotice').append(el('div', { class: 'row' },
+        el('span', { class: 'muted' }, '筛选条件暂未加载，已显示普通分类。'),
+        el('button', { class: 'btn sm', onclick: retryCurrentPage }, '重新加载筛选')));
+    }
     state.pagecount = data.pagecount || 1;
     if (!append) {
       $('#homeGridHost').innerHTML = '';
@@ -685,6 +821,7 @@ async function loadCategory(tid, tidName, extend, append = false) {
     // 只允许当前代次的请求动 sentinel：旧请求的 finally 会把新分类
     // 刚亮出的 sentinel 藏掉，无限滚动从此失灵（直到重选分类）
     if (gen === state.siteLoadGen) {
+      state.loadingHome = false;
       $('#infiniteSentinel').classList.toggle('hidden', state.page >= state.pagecount);
     }
   }
@@ -692,14 +829,12 @@ async function loadCategory(tid, tidName, extend, append = false) {
 
 // 无限滚动：IntersectionObserver 预加载（rootMargin 60% 提前量，滚动中持续触发），
 // 替代原「尾沿 debounce」——滚到底部不再出现「硬停-等加载-再滚」顿挫
-let loadingNext = false;
 const sentinelIO = new IntersectionObserver((ents) => {
   if (!ents.some(x => x.isIntersecting)) return;
-  if (state.view !== 'home' || !state.tid || state.loadingHome || loadingNext) return;
+  if (state.view !== 'home' || !state.tid || state.loadingHome) return;
   if (state.page >= state.pagecount) return;
-  loadingNext = true;
   state.page++;
-  loadCategory(state.tid, state.tidName, { ...state.extend }, true).finally(() => { loadingNext = false; });
+  loadCategory(state.tid, state.tidName, { ...state.extend }, true);
 }, { root: content, rootMargin: '60% 0px' });
 sentinelIO.observe($('#infiniteSentinel'));
 
@@ -760,6 +895,8 @@ function isDoubanLikeSite(site) {
 }
 function openPlayerForVod(item, siteOverride, resumeFrom = null, sourceUrl = state.config?.sourceUrl) {
   if (!item || item.vod_id == null) { toast('无效的影片条目', 'err'); return; }
+  const keyword = searchTitle(item);
+  if (keyword) return performSearch(keyword);
   const site = siteOverride || state.site;
   // 豆瓣/片单/预告类站点只有推荐信息、没有可播线路：点影片自动用片名聚合搜索
   if (site && isDoubanLikeSite(site) && item.vod_name) {
@@ -773,6 +910,7 @@ function openPlayerForVod(item, siteOverride, resumeFrom = null, sourceUrl = sta
   launchPlayerWindow({
     mode: 'detail',
     vodId: item.vod_id,
+    live: !!site._virtualLives || site._engine === 'live' || siteKey === '__lives__',
     vod: { vod_id: item.vod_id, vod_name: item.vod_name || '', vod_pic: item.vod_pic || '' },
     siteKey, siteName, sourceId: sourceOf(site, sourceUrl), stationId: stationId(site, sourceUrl),
     initUrl: getSpiderApiUrl(site, 'init', sourceUrl),
@@ -789,17 +927,21 @@ store.onBroadcast(({ type, data }) => {
     if (state.view === 'fav') renderFavorites();
   }
   if (type === 'config-changed') {
+    const previousUrl = state.config?.sourceUrl ?? state.sources[state.activeIdx]?.url;
     state.sources = store.getSources();
     const newIdx = store.getActiveSourceIdx();
-    const changedSource = state.activeIdx !== newIdx ||
-      !(state.config && state.sources[newIdx] && state.sources[newIdx].url === state.config.sourceUrl);
+    // 删除前面的条目只会改变索引，不应打断当前站点。
+    const changedSource = previousUrl !== state.sources[newIdx]?.url;
     state.activeIdx = newIdx;
     renderSourceMenu();
-    updateSourcePill();
     if (changedSource) {
-      state.site = null;
+      clearCurrentSource();
       loadActiveSource();
-    }
+    } else updateSourcePill();
+  }
+  if (type === 'builtin-sites-changed') {
+    invalidateBuiltinSites();
+    if (isBuiltinSource(state.sources[state.activeIdx]?.url)) loadActiveSource({ sitesChanged: true });
   }
   if (type === 'src-refresh' && data) {
     // 设置中心「立即更新」：切到该源并强制刷新
