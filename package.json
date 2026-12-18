@@ -48,7 +48,9 @@
       "drpy-corpus/**",
       "data/**",
       "package.json",
-      "tools/**"
+      "tools/**",
+      "native-mac/**",
+      "scripts/download-iina-dylibs.cjs"
     ],
     "compression": "maximum",
     "publish": {
@@ -108,7 +110,17 @@
       "category": "public.app-category.entertainment",
       "icon": "renderer/assets/icon-512.png",
       "artifactName": "QTM-mac-${arch}.${ext}",
-      "identity": null
+      "identity": null,
+      "extraResources": [
+        {
+          "from": "tools/mpv-mac",
+          "to": "mpv-mac",
+          "filter": [
+            "lib/*.dylib",
+            "*.txt"
+          ]
+        }
+      ]
     }
   },
   "dependencies": {

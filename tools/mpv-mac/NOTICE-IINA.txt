@@ -1,0 +1,13 @@
+QTM影视 macOS 版 libmpv 来源说明
+================================
+macOS 版使用的 libmpv 及依赖动态库（FFmpeg、libass、libplacebo 等）
+取自 IINA 项目的预编译库：https://github.com/iina/iina
+下载地址：https://iina.io/dylibs/ （arm64 / x86_64 分架构）
+
+许可证：IINA 为 GPL-3.0；mpv 为 GPL-2.0-or-later（部分 LGPL）；
+FFmpeg 等组件各有其 GPL/LGPL 许可证。许可证全文见同目录
+LICENSE.GPL.txt / LICENSE.LGPL.txt（与 Windows 版 tools/mpv/ 相同）。
+
+源码获取：本应用完整源码公开于 https://github.com/ne7359/TVBox-Win ；
+mpv 源码 https://github.com/mpv-player/mpv ；
+IINA 源码与构建脚本 https://github.com/iina/iina （deps-buildscripts）。
