@@ -36,7 +36,9 @@
       "backend/**",
       "lib/**",
       "tools/**",
-      "node_modules/@koromix/koffi-win32-x64/**"
+      "node_modules/@koromix/koffi-win32-x64/**",
+      "node_modules/@koromix/koffi-darwin-arm64/**",
+      "node_modules/@koromix/koffi-darwin-x64/**"
     ],
     "files": [
       "main/**",
@@ -116,6 +118,7 @@
           "from": "tools/mpv-mac",
           "to": "mpv-mac",
           "filter": [
+            "TVBoxPlayerMac",
             "lib/*.dylib",
             "*.txt"
           ]

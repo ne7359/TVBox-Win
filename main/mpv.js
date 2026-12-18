@@ -9,8 +9,25 @@ const {Readable} = require('node:stream');
 const {createInterface} = require('node:readline');
 const transport = require('../lib/transport');
 const {trusted,applicationFrame} = require('./protocol');
-const exe = path.join(__dirname,'..','tools','mpv','TVBoxPlayer.exe')
-  .replace(path.sep+'app.asar'+path.sep,path.sep+'app.asar.unpacked'+path.sep);
+// macOS libmpv 宿主安全开关：默认关（mac 走 Chromium 兜底），只有显式设置
+// TVBOX_MAC_MPV=1 才启用未真机验证的 Swift 宿主。preload 靠 main.js 传的
+// additionalArguments 知道开关状态（沙箱 preload 读不到环境变量），三处必须一致：
+// 这里、main/main.js 的 additionalArguments、main/preload.js 的 mpvOpen 暴露条件。
+function macMpvEnabled(platform=process.platform,env=process.env) {
+  return platform==='darwin' && env.TVBOX_MAC_MPV==='1';
+}
+// 宿主可执行文件路径：Windows 不变；mac 打包后在 Resources/mpv-mac/（extraResources），
+// 开发时在 tools/mpv-mac/（CI 的 scripts/build-mac-host.cjs 产物）。
+function hostExecutable(platform=process.platform,resourcesPath=process.resourcesPath) {
+  if (platform==='darwin') {
+    const packaged=resourcesPath && path.join(resourcesPath,'mpv-mac','TVBoxPlayerMac');
+    if (packaged && fs.existsSync(packaged)) return packaged;
+    return path.join(__dirname,'..','tools','mpv-mac','TVBoxPlayerMac')
+      .replace(path.sep+'app.asar'+path.sep,path.sep+'app.asar.unpacked'+path.sep);
+  }
+  return path.join(__dirname,'..','tools','mpv','TVBoxPlayer.exe')
+    .replace(path.sep+'app.asar'+path.sep,path.sep+'app.asar.unpacked'+path.sep);
+}
 const sessions = new Map();
 const ranges = {
   volume:[0,100],speed:[0.05,8],seek:[0,1e9],aid:[1,10000],sid:[1,10000],
@@ -108,6 +125,8 @@ function playbackOptions(input,provider) {
   };
 }
 async function launch(media, onEvent, workDir, hls=false, display=null, preferences={}) {
+  // 开关关时 mac 绝不启动宿主，调用方回退 Chromium（与 preload 不暴露 mpvOpen 双保险）
+  if (process.platform==='darwin' && !macMpvEnabled()) throw Error('mac mpv disabled');
   const u=new URL(media,'tvbox://app/');
   if (!trusted(u) || u.pathname!=='/api/stream' || !/^https?:$/.test(new URL(u.searchParams.get('url')).protocol))
     throw Error('Invalid media');
@@ -124,7 +143,9 @@ async function launch(media, onEvent, workDir, hls=false, display=null, preferen
     if(playlist.headers.some(h=>/[\r\n\0]/.test(h))) throw Error('Invalid playlist header');
   }
   const source=transport.GATEWAY+'/api/stream/continuous'+u.search;
-  const id=randomUUID(), pipe='TVBoxWin-player-'+id;
+  const id=randomUUID(), isMac=process.platform==='darwin';
+  // Windows 用命名管道名；mac 用 /tmp 下的 Unix socket 路径（须短，见 lib/transport.js）
+  const pipe=isMac ? '/tmp/TVBoxWin-player-'+id+'.sock' : 'TVBoxWin-player-'+id;
   const pan=!playlist && require('./gateway/runtime').isBackendProxyStreamUrl(raw);
   const provider=(pan && /^\/spider\/[^/]+\/(?:\d+\/)?proxy\/(baidu|quark|uc)\//i.exec(raw.pathname)?.[1]) ||
     (!playlist && u.searchParams.get('drive'));
@@ -222,6 +243,7 @@ async function launch(media, onEvent, workDir, hls=false, display=null, preferen
     initial?.destroy();
     tail?.input.destroy();
     listener.close();
+    if (isMac) fs.rm(pipe,{force:true},()=>{});
     for (const socket of sockets) socket.destroy();
     if (child && child.exitCode===null) child.kill();
     if (dir) fs.rm(dir,{recursive:true,force:true,maxRetries:6},()=>{});
@@ -231,7 +253,7 @@ async function launch(media, onEvent, workDir, hls=false, display=null, preferen
     close();
     onEvent({kind:gpu?'texture-error':'error'});
   }
-  listener.listen('\\\\.\\pipe\\'+pipe);
+  listener.listen(isMac ? pipe : '\\\\.\\pipe\\'+pipe);
   await once(listener,'listening');
   listener.on('error',fail);
   const env={...process.env,TVBOX_CACHE_MIB:String(options.cache),TVBOX_HWDEC:options.decoder,
@@ -241,23 +263,24 @@ async function launch(media, onEvent, workDir, hls=false, display=null, preferen
     TVBOX_ANGLE_DEVICE:String(display?.adapter?.deviceId||0)};
   try {
     if (pan || sourceInfo.provider) initial=openRange(source,0,sourceInfo);
-    child=spawn(exe,[pipe,...(playlist?['hls']:[]),...(gpu?['d3d11']:[])],{cwd:path.dirname(exe),windowsHide:true,env,stdio:['pipe','pipe','pipe']});
+    const exe=hostExecutable();
+    child=spawn(exe,[pipe,...(playlist?['hls']:[]),...(gpu?[isMac?'iosurface':'d3d11']:[])],{cwd:path.dirname(exe),windowsHide:true,env,stdio:['pipe','pipe','pipe']});
   } catch (error) { close(); throw error; }
   child.on('error',fail);
   child.on('exit',fail);
   child.stdin.on('error',fail);
   if(playlist) child.stdin.write(JSON.stringify(playlist)+'\n');
   child.stdout.on('error',fail);
-  if (gpu) sender=require('./shared-texture').createSender({
+  if (gpu) sender=require('./shared-texture')[isMac?'createMacSender':'createSender']({
     ...display, pid:child.pid, id,
     retire:serial=>{ if (!closed) child.stdin.write('retire '+serial+'\n'); },
-    fail:reason=>{console.warn('[D3D11] Transfer failed:',reason);fail();}
+    fail:reason=>{console.warn('[MPV] Transfer failed:',reason);fail();}
   });
   createInterface({input:child.stderr}).on('line',line=>{
     if (closed || !line.startsWith('{')) return;
     try {
       const data=JSON.parse(line);
-      if (data.kind==='surface-warning') return console.warn('[D3D11] Init failed:',data.reason);
+      if (data.kind==='surface-warning') return console.warn('[MPV] Surface init failed:',data.reason);
       if (data.kind==='state') {
         if(refill)refill.state(data);
         position=data.time;
@@ -268,11 +291,11 @@ async function launch(media, onEvent, workDir, hls=false, display=null, preferen
       }
       if (data.kind==='texture') return sender?.send(data);
       if (data.kind==='surface') {
-        gpu=data.mode==='d3d11';
+        gpu=data.mode==='d3d11' || data.mode==='iosurface';
         console.log('[MPV] surface',data.mode,data.adapter || '');
       }
       if (data.kind==='texture-error') {
-        console.warn('[D3D11] Render failed:',data.reason);
+        console.warn('[MPV] Render failed:',data.reason);
         return fail();
       }
       if (data.kind==='error') { gpu=false; return fail(); }
@@ -333,7 +356,7 @@ function init(ipcMain, temp) {
     wc.on('did-start-navigation',navigate);
     try {
       const {sharedTexture,app}=require('electron');
-      const display=shared===true && process.platform==='win32' && sharedTexture?.importSharedTexture &&
+      const display=shared===true && (process.platform==='win32' || macMpvEnabled()) && sharedTexture?.importSharedTexture &&
         process.env.TVBOX_DISABLE_SHARED_TEXTURE!=='1' && app.getGPUFeatureStatus().gpu_compositing==='enabled'
         ? {sharedTexture,wc} : null;
       if(display) {
@@ -362,4 +385,4 @@ function frames(token) {
   return new Response(null,{status:404});
 }
 function stopAll() { for(const e of sessions.values()) e.stop(); }
-module.exports={launch,init,frames,stopAll,playbackOptions};
+module.exports={launch,init,frames,stopAll,playbackOptions,macMpvEnabled,hostExecutable};

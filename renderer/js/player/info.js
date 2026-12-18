@@ -26,7 +26,7 @@ export function infoPanel(video, state, details, onOffset) {
     const stallMs = (state.stallMs || 0) + (state.stallAt != null ? t - state.stallAt : 0);
     const rows = [
       ['播放内核', state.mpv ? 'libmpv · '+(state.hwdec && state.hwdec!=='no' ? state.hwdec : '软件解码') : 'Chromium'],
-      ...(state.mpv ? [['画面输出', state.mpv.canvas.dataset.surface==='d3d11' ? 'D3D11 共享纹理' : state.mpv.canvas.dataset.surface==='rgbx' ? '软件渲染' : '初始化中']] : []),
+      ...(state.mpv ? [['画面输出', state.mpv.canvas.dataset.surface==='d3d11' ? 'D3D11 共享纹理' : state.mpv.canvas.dataset.surface==='iosurface' ? 'IOSurface 共享纹理' : state.mpv.canvas.dataset.surface==='rgbx' ? '软件渲染' : '初始化中']] : []),
       ...(state.mpv && /^(pq|hlg)$/i.test(state.transfer) ? [['片源动态范围','HDR · '+state.transfer.toUpperCase()]] : []),
       ...(state.mpv && state.cacheMiB ? [['原生缓存上限',state.cacheMiB+' MiB']] : []),
       ...(state.mpv && state.dragMetrics ? [['拖动预读',

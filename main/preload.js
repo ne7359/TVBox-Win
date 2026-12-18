@@ -32,8 +32,12 @@ if (receivesTextures) sharedTexture.setSharedTextureReceiver(async ({importedSha
 
 contextBridge.exposeInMainWorld('tvboxNative', {
   isElectron: true,
-  // libmpv 原生宿主是 Windows 程序；macOS 不暴露 mpvOpen，播放器自动用 Chromium 内核
-  ...(process.platform === 'win32' ? { mpvOpen: async (media,hls,allowTexture,preferences) => {
+  // libmpv 原生宿主：Windows 始终可用；macOS 只有安全开关 TVBOX_MAC_MPV=1 时
+  // 才暴露 mpvOpen（开关状态由 main.js 经 additionalArguments 传入，沙箱 preload
+  // 读不到环境变量），否则播放器自动用 Chromium 内核，与从前行为一致。
+  ...(process.platform === 'win32' ||
+      (process.platform === 'darwin' && process.argv.includes('--tvbox-mac-mpv=1'))
+    ? { mpvOpen: async (media,hls,allowTexture,preferences) => {
     const canvas=document.querySelector('.mpv-output');
     const shared=!!(allowTexture && receivesTextures && canvas);
     const id=await ipcRenderer.invoke('mpv:open',media,hls,shared,preferences);

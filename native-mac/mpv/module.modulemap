@@ -1,0 +1,12 @@
+// Swift 模块映射：让 PlayerMac.swift 能 `import Cmpv` 拿到 Cmpv.h 里的
+// libmpv 声明和 OpenGL/IOSurface 帮手。link 指令告诉链接器要链哪些库；
+// libmpv 的搜索路径（-L tools/mpv-mac/lib）和 rpath 由
+// scripts/build-mac-host.cjs 在 swiftc 命令行上给出。
+module Cmpv {
+    header "Cmpv.h"
+    link "mpv"
+    link framework "OpenGL"
+    link framework "IOSurface"
+    link framework "CoreFoundation"
+    export *
+}

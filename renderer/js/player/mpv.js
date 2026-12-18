@@ -12,7 +12,7 @@ export function openNative(video, state, media, onError) {
   let id, closed=false, callbackId=0, frames=0, loaded=false, paused=true, ended=false;
   let current=0, duration=NaN, buffered=0, seeking=false, waiting=false, dropped=0;
   let volume=video.volume, muted=video.muted, speed=video.playbackRate, pip;
-  let width=0, height=0, tracks, pendingSeek;
+  let width=0, height=0, tracks, pendingSeek, surfaceMode='d3d11';
   const emit = name => video.dispatchEvent(new Event(name));
   function send(key,value) { if (id && !closed) api.mpvControl(id,key,value); }
   function play() {
@@ -103,10 +103,11 @@ export function openNative(video, state, media, onError) {
       return;
     }
     if (event.kind==='surface') {
+      surfaceMode=event.mode;
       if(event.mode==='rgbx') readPixels().catch(playbackError);
       return;
     }
-    if (event.kind==='frame') return delivered('d3d11');
+    if (event.kind==='frame') return delivered(surfaceMode);
     if (event.kind==='texture-error') return onError('texture');
     if (event.kind==='error') return onError();
     if (event.kind==='tracks') {tracks=event;return;}
