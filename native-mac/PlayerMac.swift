@@ -448,9 +448,10 @@ final class Host {
                     try slot.ensure(width: width, height: height)
                     var fbo = mpv_opengl_fbo(fbo: Int32(slot.fbo), w: Int32(width),
                                              h: Int32(height), internal_format: 0)
-                    // GL FBO 原点在左下，IOSurface 作为图片采样原点在左上，
-                    // 需要翻转；⚠️ 未真机验证，若画面上下颠倒，把这里改成 0。
-                    var flip: Int32 = 1
+                    // 真机验证（2026-12-19）：flip=1 时画面上下颠倒，
+                    // 说明 mpv 渲染到 IOSurface FBO 后 Electron 按左上原点
+                    // 采样已是正向，再翻转反而倒置，故 flip=0。
+                    var flip: Int32 = 0
                     let rc = withUnsafeMutablePointer(to: &fbo) { fboPtr in
                         withUnsafeMutablePointer(to: &flip) { flipPtr in
                             var params = [

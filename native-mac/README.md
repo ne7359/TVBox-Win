@@ -52,6 +52,6 @@ CI 的 mac 任务已自动做这两步；宿主编译失败不阻断打包，但
 
 ## 未验证清单
 
-Swift 编译、GL 上下文/IOSurface 绑定、Electron 导入 bgra 表面、画面上下方向
-（PlayerMac.swift 里 flip=1）、videotoolbox-copy 硬解、global IOSurface 跨进程
-查找——全部要等 Actions mac 构建 + 真机开开关播放后逐项确认。
+2026-12-19 真机验证通过：Swift 编译、GL 上下文/IOSurface 绑定、Electron 导入
+bgra 表面、videotoolbox-copy 硬解、global IOSurface 跨进程查找。画面上下方向
+实测 flip=1 时颠倒，已改 PlayerMac.swift 里 flip=0 待复测确认正向。
