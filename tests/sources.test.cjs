@@ -782,3 +782,49 @@ test('审计回归：Jpys/Douban2/AppV7站名/OttLive直播/PQ规则/两字站�
   assert.equal(resolveSiteEngine(site('苹果┃秒播', 'csp_WexAiPingGuoGuard')).engine, 'drpy');
   assert.equal(resolveSiteEngine(site('呦呦 • DJ', 'csp_Djuu')).engine, 'drpy');
 });
+
+test('AppGet/getapp 引擎：主机发现 txt 解析后走 CMS，加密 ext 仍不支持', async t => {
+  const { appgetEngineCall, appgetExtUrl } = require('../lib/sources/adapters');
+  const { resolveSiteEngine } = require('../lib/ext-source-engine')._internal;
+  const seen = [];
+  const server = http.createServer((req, res) => {
+    seen.push(req.url);
+    if (req.url === '/9.txt') return res.end('http://127.0.0.1:' + server.address().port + '\n');
+    if (req.url === '/host.json') return res.end(JSON.stringify({ domain: 'http://127.0.0.1:' + server.address().port, enabled: true }));
+    const q = new URL(req.url, 'http://local.test').searchParams;
+    if (q.get('ac') === 'detail') return res.end(JSON.stringify({ list: [{ vod_id: '7', vod_name: '演示片', vod_play_from: 'm3u8', vod_play_url: '第1集$https://cdn.example/1.m3u8' }] }));
+    if (q.get('wd')) return res.end(JSON.stringify({ list: [{ vod_id: '7', vod_name: q.get('wd') }] }));
+    res.end(JSON.stringify({ class: [{ type_id: '1', type_name: '电影' }], list: [{ vod_id: '7', vod_name: '演示片' }] }));
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const base = 'http://127.0.0.1:' + server.address().port;
+  // 三种 ext 形态：对象 site txt、字符串 url|key、对象 host 直连
+  const forms = [
+    { name: '茉莉|软件', type: 3, api: 'csp_HBgetappCAT', ext: { host: base + '/9.txt', appkey: 'k'.repeat(16), appiv: 'k'.repeat(16) } },
+    { name: '蔬菜┃APP', type: 3, api: 'csp_AppGet', ext: base + '/9.txt|' + 'k'.repeat(16) },
+    { name: '王子|软件', type: 3, api: 'csp_HBgetappCAT', ext: { host: base, appkey: 'k'.repeat(16), appiv: 'k'.repeat(16) } },
+    { name: '茉莉 • APP', type: 3, api: 'csp_AppGet', ext: { site: base + '/9.txt', dataKey: 'k'.repeat(16), dataIv: 'k'.repeat(16), ua: 'ExoPlayerLib/2.18.1' } }
+  ];
+  for (const site of forms) {
+    assert.equal(resolveSiteEngine(site).engine, 'appget', site.name);
+    const home = await appgetEngineCall({}, site, 'home', {});
+    assert.equal(home.class[0].type_name, '电影', site.name);
+    assert.equal(home.list[0].vod_name, '演示片', site.name);
+  }
+  const detail = await appgetEngineCall({}, forms[0], 'detail', { id: '7' });
+  assert.match(detail.list[0].vod_play_url, /cdn\.example\/1\.m3u8/);
+  const search = await appgetEngineCall({}, forms[1], 'search', { wd: '演示', pg: 1 });
+  assert.equal(search.list[0].vod_name, '演示');
+  const play = await appgetEngineCall({}, forms[0], 'play', { id: 'https://cdn.example/1.m3u8' });
+  assert.equal(play.url, 'https://cdn.example/1.m3u8');
+  // 加密 ext（摸鱼儿形态）无地址可解析：不路由、明确报错不崩
+  const enc = { name: '曼波┆动漫', type: 3, api: 'csp_AppGet', ext: 'AUzH3yIWvgQkyhQw17uONTsfuN8PupZ/LJdr5C31Y/CWlzSNmarYI5kaJYN5c0p6+Oq0tXuTutQo9MHHytxulL5kmapDuAK5+2NTlpsUgBnr0tOamm69Fwb+jFDQ7VW46qf5EFY+Ea3PHzkpfeObKPM=' };
+  assert.equal(appgetExtUrl(enc.ext), '');
+  assert.equal(resolveSiteEngine(enc).ok, false);
+  await assert.rejects(appgetEngineCall({}, enc, 'home', {}), /加密 ext/);
+  // 发现文件失效时优雅报错
+  const dead = { name: '失效站', type: 3, api: 'csp_AppGet', ext: { site: base + '/missing.txt', dataKey: 'k'.repeat(16) } };
+  await assert.rejects(appgetEngineCall({}, dead, 'home', {}), /AppGet/);
+});
