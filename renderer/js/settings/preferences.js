@@ -9,7 +9,7 @@ function options() {
   const languages = [['', '跟随片源'], ['zh', '中文'], ['yue', '粤语'], ['en', '英语'], ['ja', '日语']];
   const fields = [
     ['playerEngine', '播放内核', [['auto', '自动 · 优先 libmpv'], ['mpv', 'libmpv 原生播放'], ['browser', 'Chromium 兼容播放']]],
-    ['videoDecoder', '原生视频解码', [['auto', '自动硬件加速'], ['d3d11va', 'D3D11VA（回拷）'], ['software', '软件解码']]],
+    ['videoDecoder', '原生视频解码', [['auto', '自动硬件加速'], ['d3d11va', '硬件解码（回拷）'], ['software', '软件解码']]],
     ['mpvCacheMiB', '原生播放缓存上限', [[0, '自动'], [128, '128 MiB'], [256, '256 MiB'], [512, '512 MiB']]],
     ['baiduSeek', '百度原画 MKV 定位', [['fast', '快速 · 优先显示画面'], ['full', '完整 · 补读跳转前字幕']]],
     ['dragPrefetch', '百度 MKV 拖动预读', [[true, '按索引预读 · 每次最多 10 MiB'], [false, '关闭 · 松手再读取']]],
