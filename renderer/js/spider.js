@@ -114,10 +114,17 @@ export function buildProxyUrl(rawUrl, header, extraParams = '') {
   return `/api/stream?url=${encodeURIComponent(rawUrl)}&headers=${headers}${extraParams}`;
 }
 
-// 豆瓣等导航站的 msearch 条目只携带片名，没有详情和播放线路。
+// 豆瓣等导航站的 msearch 条目没有详情和播放线路，点击按片名搜索。
+// 注意：豆瓣脚本的 vod_id 是 "msearch:"+TYPE（分类数字），片名在 vod_name，
+// 不能把 msearch 后缀当搜索词；优先 vod_name，后缀仅作无片名时的兜底，
+// 且纯数字后缀不是片名，直接丢弃。
 export function searchTitle(item) {
   const id = String(item?.vod_id ?? '');
-  return id.startsWith('msearch:') ? id.slice(8).trim() || item.vod_name || '' : '';
+  if (!id.startsWith('msearch:')) return '';
+  const name = String(item?.vod_name || '').trim();
+  if (name) return name;
+  const suffix = id.slice(8).trim();
+  return /^\d+$/.test(suffix) ? '' : suffix;
 }
 
 // 识别豆瓣脚本的海报后缀，仅将其用于指定的公开图片域名。
