@@ -1,8 +1,8 @@
 'use strict';
-// macOS libmpv 宿主安全开关与 IOSurface 发送路径的单元测试。
+// macOS libmpv 宿主开关与 IOSurface 发送路径的单元测试。
 // 真机部分（Swift 宿主、IOSurfaceLookup、Electron 导入）无法在此验证，
-// 这里只锁住：开关默认关、只认 darwin+TVBOX_MAC_MPV=1、三处接线一致、
-// mac 发送器用 bgra/ioSurface 且 retire 语义与 Windows 相同。
+// 这里只锁住：宿主存在默认开、TVBOX_MAC_MPV=0 强制关/=1 强制开、
+// 三处接线一致、mac 发送器用 bgra/ioSurface 且 retire 语义与 Windows 相同。
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -10,13 +10,13 @@ const path = require('node:path');
 const {macMpvEnabled, hostExecutable} = require('../main/mpv');
 const {createMacSender} = require('../main/shared-texture');
 
-test('mac mpv 开关默认关，只有 darwin 且 TVBOX_MAC_MPV=1 才开', () => {
-  assert.equal(macMpvEnabled('darwin', {}), false);
-  assert.equal(macMpvEnabled('darwin', {TVBOX_MAC_MPV: '0'}), false);
-  assert.equal(macMpvEnabled('darwin', {TVBOX_MAC_MPV: 'true'}), false);
-  assert.equal(macMpvEnabled('darwin', {TVBOX_MAC_MPV: '1'}), true);
-  assert.equal(macMpvEnabled('win32', {TVBOX_MAC_MPV: '1'}), false);
-  assert.equal(macMpvEnabled('linux', {TVBOX_MAC_MPV: '1'}), false);
+test('mac mpv 宿主存在默认开，TVBOX_MAC_MPV=0 强制关、=1 强制开', () => {
+  assert.equal(macMpvEnabled('darwin', {}, true), true);
+  assert.equal(macMpvEnabled('darwin', {}, false), false);
+  assert.equal(macMpvEnabled('darwin', {TVBOX_MAC_MPV: '0'}, true), false);
+  assert.equal(macMpvEnabled('darwin', {TVBOX_MAC_MPV: '1'}, false), true);
+  assert.equal(macMpvEnabled('win32', {TVBOX_MAC_MPV: '1'}, true), false);
+  assert.equal(macMpvEnabled('linux', {}, true), false);
 });
 
 test('宿主路径：Windows 不变，mac 打包走 Resources、开发走 tools', () => {
@@ -30,7 +30,7 @@ test('开关三处接线一致：main 传参、preload 暴露条件、mpv.js 双
   const main = fs.readFileSync(path.join(root, 'main', 'main.js'), 'utf8');
   const preload = fs.readFileSync(path.join(root, 'main', 'preload.js'), 'utf8');
   const mpv = fs.readFileSync(path.join(root, 'main', 'mpv.js'), 'utf8');
-  assert.ok(main.includes("process.env.TVBOX_MAC_MPV === '1'"));
+  assert.ok(main.includes("require('./mpv').macMpvEnabled()"));
   assert.ok(main.includes("'--tvbox-mac-mpv=1'"));
   assert.ok(preload.includes("process.argv.includes('--tvbox-mac-mpv=1')"));
   assert.ok(preload.includes("process.platform === 'darwin'"));
