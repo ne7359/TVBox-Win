@@ -1,6 +1,8 @@
 # QTM影视 — 影视聚合播放器 · Windows / macOS 桌面版
 
-> 本项目 fork 自开源项目 [2efeng/TVBox_Win](https://github.com/2efeng/TVBox_Win)，在其基础上定制 QTM影视界面与功能；自动更新与发布在本仓库 [ne7359/TVBox-Win](https://github.com/ne7359/TVBox-Win)。
+> 本项目 fork 自开源项目 [2efeng/TVBox_Win](https://github.com/2efeng/TVBox_Win)，
+>
+> 在其基础上定制增加自己喜欢的功能 QTM影视界面与功能；自动更新与发布在本仓库 [ne7359/TVBox-Win](https://github.com/ne7359/TVBox-Win)。
 
 基于 **Electron** 的原生 Windows 桌面影视聚合播放器：内置 libmpv 和独立解析引擎，
 提供三套可切换的布局和独立配色，支持 TVBox 订阅源、网盘直链解析、多音轨播放、硬件解码和多种字幕格式。**网关与引擎均由本机运行。** 在线内容、字幕服务和更新需要网络连接。
@@ -16,6 +18,16 @@
 | [深海蓝](docs/screenshots/styles/ocean.png) | 窗口较小或需要密集浏览，导航位于标题栏 |
 
 下载仓库后可打开 [风格对比页](docs/screenshots/styles/index.html)，在同一窗口里切换预览。预览使用项目已有海报与模拟数据。
+
+---
+
+| 操作 | 快捷键 |
+|---|---|
+| 播放或暂停、快退或快进 | `空格` / `K`，`←` / `→`（默认 5 秒，步长可调） |
+| 上一集、下一集、选集面板 | `P`、`N`、`E` |
+| 音量、静音、切换音轨、字幕菜单 | `↑` / `↓`、`M`、`A`、`C` |
+| 全屏、网页全屏、画中画 | `F`、`W`、`I` |
+| 截图、旋转、下载、播放信息 | `S`、`R`、`D`、`Q` |
 
 ---
 
@@ -116,7 +128,9 @@ Windows x64 源码运行和打包时会自动执行 npm run build:native。构�
 
 ---
 
-## 🏗️ 项目结构
+## 🏗️ 项目结构 & 常见问题
+
+<details><summary>项目结构</summary>
 
 ```text
 TVBox_Win/
@@ -163,6 +177,75 @@ TVBox_Win/
 ├── tests/                    自动化回归与合成媒体测试
 └── docs/                     文档与界面预览
 ```
+
+</details>
+
+---
+
+<details><summary>常见问题</summary>
+  
+**数据存放在哪里？**
+
+程序优先使用 EXE 同目录的 `data`，目录不可写时会回退到用户数据目录。开发版使用项目根目录。实际位置以托盘「打开数据目录」为准。复制整个目录前请先退出程序。
+
+| 文件或目录 | 用途 |
+|---|---|
+| `wexfnwconfig.json` | 后端引擎配置库 |
+| `userdata/` | 订阅、分集进度、收藏、偏好和按集保存的字幕 |
+| `userdata/tvboxw_skips.json` | 按作品保存的片头片尾时长 |
+| `userdata/tvboxw_parse_interfaces.json` | 自定义解析接口，随迁移备份导出 |
+| `userdata/backups/` | 本地导入前的自动备份 |
+| `service-cache/` | 直播体检与解析战绩缓存，只保存哈希键和结果，可随时清空 |
+| `data/fake115share.db` | 115 分享索引库 |
+| `logs/` | 主进程、后端引擎和播放诊断日志 |
+
+**为什么首页已显示站点，网盘功能还在等待？**
+
+应用可以先显示本地缓存的站点和内容。后端引擎需要等待上游配置，部分网盘服务要等引擎就绪后才能使用。若提示登录失效，请检查「设置中心 → 网盘账号」中对应的服务。123 和天翼的账号、密码需一起提交。
+
+**为什么某些站点无法播放？**
+
+Windows 版无法直接运行安卓 JAR 爬虫。已有内置或 JavaScript 适配的站点仍按订阅顺序显示，其余带锁站点排在列表末尾。点击带锁站点可查看原因，当前页面会保留。站点受支持也可能因上游服务异常或脚本依赖缺失而加载失败。
+
+应用内部使用 `tvbox://app` 和 Windows 命名管道，无需配置本机监听端口。在线片源、字幕和版本更新仍需要网络。
+
+**怎样排查起播慢、拖动卡住或没有声音？**
+
+播放时按 **Q** 查看线路解析、媒体加载、点击到可播放和视频首帧的耗时，以及当前连续缓冲、卡顿和丢帧。诊断时先记下播放时间，再到「设置中心 → 应用设置 → 服务状态 → 引擎日志」查看记录，也可在托盘菜单打开日志目录。同一页的「运行日志」可关闭写入，或把等级设为仅错误、错误与警告、运行信息、调试详情。
+
+- `play-debug.log` 按 `session` 和 `attempt` 区分窗口与播放尝试，每条记录带 `level`。`play_ok` 表示已可播放，`first_frame` 记录视频帧回调，`play_end` 汇总关窗、换线、拖动与卡顿。均使用毫秒记录耗时；帧级细节归入 `debug`。
+- `main.log` 使用 `[时间] [等级] [组件] 内容` 格式。`[Stream]` 用 `session.attempt` 关联原画分段；`cancelBeforeHead` 表示请求方提前取消，`detachedComplete` 表示取消后网关收完了当前段，`recovered` 表示补流成功，`shortRead` 表示收到的数据仍不完整。
+- `backend.log` 使用带 `time`、`level`、`event` 的 JSON 行，每 30 秒汇总推流和健康检查。看到 `early_close` 时，请结合播放器事件和网关统计判断原因。
+- 日志时间戳中的 `Z` 表示 UTC。新版会过滤媒体地址和敏感字段。升级前的原始文件仍可能含有签名链接，分享日志时请留意个人信息。
+
+## 开发与测试
+
+使用 Windows x64、Node.js 22.12.0 或更高版本。推荐使用 Node.js 24，与 [Windows CI](.github/workflows/windows.yml) 一致。原生构建使用系统 .NET Framework 4.x 的 `csc.exe`，首次获取固定版本的 libmpv 并校验归档与 DLL。
+
+```powershell
+npm ci
+npm start
+```
+
+也可以双击「启动.bat」安装依赖并启动，用「停止.bat」请求开发实例退出。
+
+| 命令 | 用途 |
+|---|---|
+| `npm run check:engine` | 确认已禁用启动时的每日转存，并保留蜗牛影视登录提示。升级第三方引擎后可用 `npm run patch:engine` 重放补丁，入口变化时需重新核对 |
+| `npm run build:native` | 编译原生播放器 |
+| `npm test` | 运行 Node 测试及两组隔离的 Electron 冒烟测试，覆盖账号、导入回滚、源管理、片头片尾与播放 |
+| `npm run test:media` | 使用合成的 MKV、MP4 和 HLS 验证播放、字幕、音轨、续播及解码回退 |
+| `npm run dist` | 在 `dist/` 构建安装版、便携版及 `latest.yml` |
+
+### 发布与自动更新
+
+1. 同步 `package.json`、`package-lock.json` 和 [更新日志](CHANGELOG.md) 中的版本，跑完测试和打包，确认版本标签指向对应提交。
+2. 在 GitHub Releases 创建草稿。上传同一次构建的 `TVBoxWin-Setup.exe`、`TVBoxWin-Portable.exe`、`latest.yml` 和校验文件。清单须指向安装版，文件名、版本及 SHA-512 必须和实际文件一致。
+3. 将草稿发布为最新正式版本，再用旧版安装包内的更新组件检查版本和下载结果。便携版通过发布页手动更新。
+
+</details>
+
+---
 
 ### 从哪里开始排查
 
