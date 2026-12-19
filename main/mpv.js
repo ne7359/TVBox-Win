@@ -36,7 +36,7 @@ function hostExecutable(platform=process.platform,resourcesPath=process.resource
 }
 const sessions = new Map();
 const ranges = {
-  volume:[0,100],speed:[0.05,8],seek:[0,1e9],aid:[1,10000],sid:[1,10000],
+  volume:[0,100],speed:[0.05,8],seek:[0,1e9],vid:[1,10000],aid:[1,10000],sid:[1,10000],
   'audio-delay':[-10,10],'sub-delay':[-60,60],'sub-font-size':[8,200],
   width:[16,3840],height:[16,2160]
 };
@@ -332,7 +332,7 @@ async function launch(media, onEvent, workDir, hls=false, display=null, preferen
         if (!Object.hasOwn(ranges,key) || !Number.isFinite(value)) return;
         const [min,max]=ranges[key];
         value=Math.min(max,Math.max(min,value));
-        if (['width','height','aid','sid'].includes(key)) value=Math.round(value);
+        if (['width','height','vid','aid','sid'].includes(key)) value=Math.round(value);
       }
       if (refill && key==='pause') refill.pause(value==='yes');
       if (refill && key==='seek') refill.reset();

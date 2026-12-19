@@ -32,6 +32,7 @@ if (receivesTextures) sharedTexture.setSharedTextureReceiver(async ({importedSha
 
 contextBridge.exposeInMainWorld('tvboxNative', {
   isElectron: true,
+  hlsNeedsGateway: hostname => ipcRenderer.invoke('app:hls-needs-gateway', hostname),
   // libmpv 原生宿主：Windows 始终可用；macOS 宿主随包存在即默认暴露 mpvOpen
   // （TVBOX_MAC_MPV=0 可强制关；开关状态由 main.js 经 additionalArguments
   // 传入，沙箱 preload 读不到环境变量）。走哪个内核由设置「播放内核」决定，
@@ -69,6 +70,7 @@ contextBridge.exposeInMainWorld('tvboxNative', {
   setTitleBarOverlayVisible: (v) => ipcRenderer.invoke('app:titlebar-overlay-visible', v),
   readLog: () => ipcRenderer.invoke('app:read-log'),
   logDiagnostic: (entry) => ipcRenderer.invoke('app:log-diagnostic', entry),
+  logEvent: (entry) => ipcRenderer.send('app:log-event', entry),
   openPath: (which) => ipcRenderer.invoke('app:open-path', which),
   quit: () => ipcRenderer.invoke('app:quit'),
   focusPlayer: () => ipcRenderer.invoke('app:focus-player'),

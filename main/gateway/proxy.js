@@ -7,6 +7,8 @@ const { handleContinuousStream } = require('./continuous');
 const { serveDirectCacheRange, pushStreamCache } = require('./stream-cache');
 const { subtitleTapFor } = require('./taps');
 const { isBackendProxyStreamUrl, streamDebug, runtime } = require('./runtime');
+const { requestStream } = require('./outbound');
+const { randomUUID } = require('node:crypto');
 
 // 上游连接复用：HLS 一个视频几十段，每段省一次 TCP+TLS 握手（约 100-300ms/段）
 const upstreamAgents = {
@@ -54,7 +56,7 @@ function playbackWindow(req, res, key, playback) {
 // ===================== 流代理 =====================
 // cacheKey：暂停预取缓存键（原始目标 URL）。上游 302 后递归调用必须透传，
 // 否则重定向型直链（网盘 CDN 签名地址）预取写入与播放命中的键会对不上
-function handleStreamProxy(req, res, targetUrl, customHeadersStr, redirectDepth = 0, cacheKey = null) {
+function handleStreamProxy(req, res, targetUrl, customHeadersStr, redirectDepth = 0, cacheKey = null, group) {
   cacheKey = cacheKey || targetUrl;
   let headers = {};
   if (customHeadersStr) {
@@ -76,7 +78,6 @@ function handleStreamProxy(req, res, targetUrl, customHeadersStr, redirectDepth 
   }
 
   const parsedUrl = new URL(targetUrl);
-  const clientLib = parsedUrl.protocol === 'https:' ? https : http;
   const audioTrack = audioSelection(req);
   const reqTag = 'st-' + Math.random().toString(36).slice(2, 8);
   // 后端推流地址（任意蜘蛛 /spider/<x>/proxy/，如 muou 网盘原画多线程代理）：
@@ -110,15 +111,26 @@ function handleStreamProxy(req, res, targetUrl, customHeadersStr, redirectDepth 
       srcUrl: targetUrl, audioTrack
     });
   }
-  const upstreamTimeout = UPSTREAM_TIMEOUT;
-  streamDebug(`${reqTag} start range=${req.headers.range || '-'} to=${upstreamTimeout} host=${parsedUrl.hostname}`);
-
-  const makeAttempt = () => require('../../lib/transport').request(targetUrl, {
-    method: 'GET',
+  const params = new URL(req.url, 'http://localhost').searchParams;
+  const kind = params.get('hls');
+  group ||= '@' + (params.get('net') || randomUUID()).slice(0,64);
+  const controller = new AbortController();
+  const cleanup = () => controller.abort();
+  res.once('close', cleanup);
+  req.once('error', cleanup);
+  res.once('error', cleanup);
+  const release = () => {
+    res.off('close', cleanup);
+    req.off('error', cleanup);
+    res.off('error', cleanup);
+  };
+  requestStream(parsedUrl, {
+    method: 'GET', signal: controller.signal,
     agent: upstreamAgents[parsedUrl.protocol.replace(':', '')],
-    timeout: upstreamTimeout,
+    timeout: UPSTREAM_TIMEOUT,
     headers: { ...headers, host: parsedUrl.host }
-  }, (proxyRes) => {
+  }, { group, kind, tag:reqTag }).then(({ response:proxyRes, body }) => {
+    if (res.destroyed || controller.signal.aborted) return proxyRes.destroy();
     streamDebug(`${reqTag} response ${proxyRes.statusCode} ct=${proxyRes.headers['content-type'] || ''} cl=${proxyRes.headers['content-length'] || '-'} cr=${(proxyRes.headers['content-range'] || '-').slice(0, 40)}`);
     if ([301, 302, 303, 307, 308].includes(proxyRes.statusCode) && proxyRes.headers.location) {
       proxyRes.resume();   // 丢弃重定向响应体，释放 socket 可复用
@@ -139,59 +151,37 @@ function handleStreamProxy(req, res, targetUrl, customHeadersStr, redirectDepth 
         }
         return;
       }
-      return handleStreamProxy(req, res, redirectUrl, customHeadersStr, redirectDepth + 1, cacheKey);
+      release();
+      return handleStreamProxy(req, res, redirectUrl, customHeadersStr, redirectDepth + 1, cacheKey, group);
     }
 
-    const contentType = proxyRes.headers['content-type'] || '';
-    // 大小写不敏感：application/x-mpegURL、application/vnd.apple.mpegurl 等变体都要命中
-    const isM3u8 = contentType.toLowerCase().includes('mpegurl') || parsedUrl.pathname.toLowerCase().endsWith('.m3u8');
-
-    if (isM3u8) {
-      const chunks = [];
-      let size = 0;
-      let overLimit = false;
-      proxyRes.on('data', c => {
-        if (overLimit) return;
-        size += c.length;
-        if (size > 2 * 1024 * 1024) {   // 病态响应保护：正常 playlist 都是 KB 级
-          overLimit = true;
-          chunks.length = 0;
-          proxyRes.destroy();
-          if (!res.headersSent) {
-            res.writeHead(502, { 'Content-Type': 'text/plain', 'Access-Control-Allow-Origin': '*' });
-            res.end('Proxy Error: m3u8 response exceeds 2MB limit');
-          }
-          return;
+    if (body !== undefined) {
+      const proxied = (uri, playlist) => {
+        const dest = new URL(uri, parsedUrl);
+        if (!/^https?:$/.test(dest.protocol)) return uri;
+        return '/api/stream?url=' + encodeURIComponent(dest.href) +
+          '&headers=' + encodeURIComponent(customHeadersStr || '{}') +
+          '&hls=' + (playlist ? 'playlist' : 'asset') + '&net=' + encodeURIComponent(group.slice(1));
+      };
+      let variant = false;
+      const rewritten = body.split('\n').map(line => {
+        const trimmed = line.trim();
+        if (!trimmed) return line;
+        if (trimmed.startsWith('#')) {
+          if (trimmed.startsWith('#EXT-X-STREAM-INF:')) variant = true;
+          const nested = /^#EXT-X-(MEDIA|I-FRAME-STREAM-INF|RENDITION-REPORT):/.test(trimmed);
+          return line.replace(/URI=["']([^"']+)["']/g, (_, uri) => 'URI="' + proxied(uri,nested) + '"');
         }
-        chunks.push(c);
+        const next = proxied(trimmed,variant);
+        variant = false;
+        return next;
+      }).join('\n');
+      res.writeHead(proxyRes.statusCode, {
+        'Content-Type': 'application/vnd.apple.mpegurl',
+        'Access-Control-Allow-Origin': '*',
+        'Cache-Control': 'no-cache'
       });
-      proxyRes.on('end', () => {
-        if (overLimit) return;
-        const body = Buffer.concat(chunks).toString('utf-8');
-        const baseUrl = targetUrl.substring(0, targetUrl.lastIndexOf('/') + 1);
-        const rewritten = body.split('\n').map(line => {
-          const trimmed = line.trim();
-          if (!trimmed || trimmed.startsWith('#')) {
-            if (trimmed.startsWith('#') && (trimmed.includes('URI="') || trimmed.includes("URI='"))) {
-              return trimmed.replace(/URI=["']([^"']+)["']/g, (_match, uri) => {
-                const absUri = new URL(uri, baseUrl).href;
-                const proxied = `/api/stream?url=${encodeURIComponent(absUri)}&headers=${encodeURIComponent(customHeadersStr || '{}')}`;
-                return `URI="${proxied}"`;
-              });
-            }
-            return line;
-          }
-          const absSegmentUrl = new URL(trimmed, baseUrl).href;
-          return `/api/stream?url=${encodeURIComponent(absSegmentUrl)}&headers=${encodeURIComponent(customHeadersStr || '{}')}`;
-        }).join('\n');
-        res.writeHead(proxyRes.statusCode, {
-          'Content-Type': 'application/vnd.apple.mpegurl',
-          'Access-Control-Allow-Origin': '*',
-          'Cache-Control': 'no-cache'
-        });
-        res.end(rewritten);
-      });
-      return;
+      return res.end(rewritten);
     }
 
     let contentTypeHeader = proxyRes.headers['content-type'] || '';
@@ -244,23 +234,13 @@ function handleStreamProxy(req, res, targetUrl, customHeadersStr, redirectDepth 
       return;
     }
     proxyRes.pipe(res);
-  });
-
-  const proxyReq=makeAttempt();
-  proxyReq.on('error', err=>{
+  }).catch(err => {
+    if (res.destroyed || controller.signal.aborted) return;
     streamDebug(reqTag+' upstream error: '+err.message);
     if (res.headersSent) return res.destroy();
     res.writeHead(502, { 'Content-Type':'text/plain','Access-Control-Allow-Origin':'*' });
     res.end('Proxy Error: '+err.message);
   });
-  proxyReq.on('timeout',()=>proxyReq.destroy(Error('upstream timeout')));
-
-  const cleanup = () => { if (!proxyReq.destroyed) proxyReq.destroy(); streamDebug(`${reqTag} client-close`); };
-  res.on('close', () => { if (!res.writableEnded) cleanup(); });
-  req.on('error', cleanup);
-  res.on('error', cleanup);
-
-  proxyReq.end();
 }
 
 // ===================== 外部 URL 抓取 =====================

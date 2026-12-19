@@ -11,7 +11,8 @@
 
 var rule = {
     title: '多多[盘]',
-    host: 'https://tv.yydsys.top',
+    // 2026-12 旧域 tv.yydsys.top / .cc 均返回 403；订阅 ext 的备用域仍可用
+    host: 'https://tv.214521.xyz',
     url: '/index.php/vod/show/id/fyfilter.html',
     filter_url: '{{fl.cateId}}{{fl.area}}{{fl.by or "/by/time"}}{{fl.class}}{{fl.lang or "/lang/国语"}}{{fl.letter}}/page/fypage{{fl.year}}',
     searchUrl: '/index.php/vod/search/page/fypage/wd/**.html',

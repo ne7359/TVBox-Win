@@ -4,29 +4,9 @@ const { extractSubtitleTrack } = require('../../lib/mkv-sub-extractor');
 const shareSub = require('../../lib/share-subtitle');
 const onlineSub = require('../../lib/online-subtitle');
 const childProcess = require('child_process');
-const bridge = require('../backend-bridge');
 const { runtime, streamURL, isBackendProxyStreamUrl } = require('./runtime');
 const { validUrl, json } = require('./http');
 const audioComponent = require('../ffmpeg')(() => runtime.dataRoot);
-
-// 网关主进程的嗅探器/提取器直连出网与解析侧（后端走代理）不同出口——
-// 夸克转码 CDN 直链绑定解析出口 IP，出口不一致一律 412。入口处激活
-// proxy-preload（幂等），使嗅探/提取的 CDN 请求与解析同出口
-const gatewayPreload = require('../../lib/proxy-preload');
-// 出网配置只在变化时激活一次：getProxyInfo 每次读盘（host-alias.json 等），
-// setupOutbound 会整体重建 Agent——挂在嗅探/提取请求热路径上既浪费又有
-// 旧 Agent socket 空转的副作用
-let _gwOutboundKey = null;
-function syncGatewayOutbound() {
-  try {
-    const info = bridge.getProxyInfo(runtime.dataRoot);
-    const key = `${info.proxy}|${info.alias}|${info.bypass}|${info.directHosts}`;
-    if (key === _gwOutboundKey) return;
-    _gwOutboundKey = key;
-    console.log('[GW-OUT] proxy=' + (info.proxy || '无') + ' alias=' + (info.alias || '无').slice(0, 40));
-    gatewayPreload.setupOutbound(info);
-  } catch (e) {}
-}
 
 // ---------- ffmpeg 本地音频解码组件 ----------
 // EAC3/DTS/AC3 浏览器解不了：ffmpeg 把音轨转 PCM 裸流，Web Audio 播放。
@@ -58,7 +38,7 @@ function startPcm(res, target, searchParams) {
     ];
     const child = childProcess.spawn(ff, args, { windowsHide: true });
     require('./decoder-input').feedDecoder(child,inner,ss);
-    child.stderr.on('data', (c) => { try { console.log(`[AudioPCM] ffmpeg: ${String(c).trim().slice(0, 200)}`); } catch (e) {} });
+    child.stderr.on('data', (c) => { try { console.debug(`[AudioPCM] ffmpeg: ${String(c).trim().slice(0, 200)}`); } catch (e) {} });
     res.writeHead(200, {
       'Content-Type': 'application/octet-stream',
       'Access-Control-Allow-Origin': '*',
@@ -98,7 +78,7 @@ function startPcm(res, target, searchParams) {
       paceWait = false;   // 进程已结束：不再限速，放行余量（客户端背压仍生效）
       gate();
       // 非零退出 = 解码/读流失败：对渲染层只是一条「自然结束」的 PCM 流，必须落日志
-      try { if (code) console.log(`[AudioPCM] ffmpeg 异常退出 code=${code}`); } catch (e) {}
+      try { if (code) console.warn(`[AudioPCM] ffmpeg 异常退出 code=${code}`); } catch (e) {}
     });
     res.on('close', () => { clearPace(); try { child.kill(); } catch (e) {} });
   });
@@ -127,7 +107,6 @@ function subtitleStream(res, start) {
 }
 
 function handleMedia(res, pathname, searchParams) {
-  syncGatewayOutbound();
   if (pathname === '/api/subtitle/online') {
     const input = {
       title: searchParams.get('title') || '', ep: searchParams.get('ep') || '',

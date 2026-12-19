@@ -5,9 +5,12 @@ const keys = new Set([
   'tvbox_user_sources', 'tvbox_active_source_idx', 'tvbox_active_site_key',
   'tvbox_play_history', 'tvbox_search_history', 'tvboxw_favorites', 'tvboxw_settings',
   'tvbox_player_rate', 'tvboxw_appearance', 'tvboxw_appflags',
-  'tvboxw_health', 'tvboxw_tracks', 'tvboxw_local_configs', 'tvboxw_skip', 'tvboxw_skips'
+  'tvboxw_health', 'tvboxw_tracks', 'tvboxw_local_configs', 'tvboxw_skip', 'tvboxw_skips', 'tvboxw_parse_interfaces'
 ]);
-const lists = new Set(['tvbox_user_sources', 'tvbox_play_history', 'tvbox_search_history', 'tvboxw_favorites']);
+const lists = new Set([
+  'tvbox_user_sources', 'tvbox_play_history', 'tvbox_search_history', 'tvboxw_favorites',
+  'tvboxw_parse_interfaces'
+]);
 function validate(key, value) {
   const obj = value !== null && typeof value === 'object' && !Array.isArray(value);
   const valid = lists.has(key) ? Array.isArray(value) && value.every(v => key === 'tvbox_search_history'
@@ -21,6 +24,17 @@ function validate(key, value) {
       if (!/^[0-9a-f]{64}$/.test(id) ||
           ![times?.skipIntro, times?.skipOutro].every(n => Number.isInteger(n) && n >= 0 && n <= 600)) {
         throw Error('片头片尾设置格式错误');
+      }
+    }
+  }
+  if (key === 'tvboxw_parse_interfaces') {
+    if (value.length > 50) throw Error('自定义解析接口数量超出限制');
+    for (const item of value) {
+      if (typeof item?.url !== 'string' || !/^https?:\/\//i.test(item.url) ||
+          (item.name !== undefined && typeof item.name !== 'string') ||
+          (item.type !== undefined && !Number.isFinite(item.type)) ||
+          (item.flags !== undefined && (!Array.isArray(item.flags) || !item.flags.every(flag => typeof flag === 'string')))) {
+        throw Error('自定义解析接口格式错误');
       }
     }
   }

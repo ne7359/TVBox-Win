@@ -11,7 +11,7 @@
 
 var rule = {
     title: '旺旺影视',
-    host: 'https://www.wwgz.cn',
+    host: 'https://vip.wwgz.cn:5200',
     url: '/vod-list-id-fyclass-pg-fypage-order--by-time-class-0-year-0-letter--area--lang-.html',
     searchUrl: '/index.php?m=vod-search&wd=**',
     headers:{//网站的请求头,完整支持所有的,常带ua和cookies

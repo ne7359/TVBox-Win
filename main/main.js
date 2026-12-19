@@ -15,7 +15,8 @@ delete process.env.TVBOX_WIN_BACKEND_PORT;
 delete process.env.TVBOX_WIN_PORT;
 const updater = require('./updater');
 const { handleInstallerClose } = require('./installer-close');
-const { playbackLog, logPreview, redact } = require('./diagnostics');
+const { playbackLog, playbackLogLevel, logPreview } = require('./diagnostics');
+const logger = require('./logger');
 
 const APP_NAME = 'QTM影视';
 
@@ -29,6 +30,9 @@ const legacyUserData = app.getPath('userData');
 let mainWindow = null;
 let tray = null;
 let quitting = false;
+// 首次启动迁移旧配置时就可能写日志，此时用户设置尚未加载。
+let logReady = false;
+const pendingLogs = [];
 
 // ---------- 数据目录（全部收敛到 exe 同目录 data/；dev = 项目根） ----------
 // 打包后目标：exe 目录之外不落任何数据 ——
@@ -65,7 +69,7 @@ function migrateOldProfile(newDataRoot) {
       try { fs.cpSync(src, path.join(newProfile, name), { recursive: true, force: false }); } catch (e) {}
     }
     logLine(`[Migrate] userData(localStorage 等) -> ${newProfile}`);
-  } catch (e) { logLine('[Migrate] profile failed: ' + e.message); }
+  } catch (e) { logLine('[Migrate] profile failed: ' + e.message, 'warn'); }
 }
 
 // 打包版：把 userData 重定向进 exe 目录（必须在 ready 前设置）。
@@ -90,7 +94,7 @@ function dataRoot() {
   } else {
     // exe 在 Program Files 等无写权限位置 → 回退 userData（保持可用优先）
     _dataRootCache = path.join(app.getPath('userData'), 'appdata');
-    logLine(`[DataDir] ${preferred} 不可写，回退 ${_dataRootCache}`);
+    logLine(`[DataDir] ${preferred} 不可写，回退 ${_dataRootCache}`, 'warn');
   }
   try { fs.mkdirSync(_dataRootCache, { recursive: true }); } catch (e) {}
   migrateLegacyData(_dataRootCache);
@@ -123,20 +127,40 @@ function migrateLegacyData(newRoot) {
       }
     }
     fs.writeFileSync(path.join(newRoot, '.legacy-migrated'), '1');
-  } catch (e) { logLine('[Migrate] failed: ' + e.message); }
+  } catch (e) { logLine('[Migrate] failed: ' + e.message, 'warn'); }
 }
 
 // ---------- 文件日志（打包后无控制台，日志落盘便于诊断） ----------
-const logFile = () => path.join(dataRoot(), 'logs', 'main.log');
-function logLine(msg) {
-  try {
-    const dir = path.dirname(logFile());
-    fs.mkdirSync(dir, { recursive: true });
-    let stat = null;
-    try { stat = fs.statSync(logFile()); } catch (e) {}
-    if (stat && stat.size > 300 * 1024) fs.writeFileSync(logFile(), '');   // 轻量轮转
-    fs.appendFileSync(logFile(), `[${new Date().toISOString()}] ${redact(msg)}\n`);
-  } catch (e) {}
+function logLine(msg, level = 'info', root = null) {
+  if (!logReady && !root) {
+    if (pendingLogs.length < 50) pendingLogs.push([msg, level]);
+    return false;
+  }
+  try { return logger.writeMain(level, msg, { root: root || dataRoot() }); }
+  catch (e) { return false; }
+}
+const origLog = console.log, origWarn = console.warn, origErr = console.error;
+const origDebug = console.debug || origLog;
+const fmtArg = (x) => {
+  if (typeof x === 'string') return x;
+  try { return JSON.stringify(x); } catch (e) { return '[unserializable]'; }
+};
+const emitConsole = (level, sink, args) => {
+  const s = args.map(fmtArg).join(' ');
+  sink(s);
+  logLine(s, level);
+};
+console.debug = (...a) => emitConsole('debug', origDebug, a);
+console.log = (...a) => emitConsole('info', origLog, a);
+console.warn = (...a) => emitConsole('warn', origWarn, a);
+console.error = (...a) => emitConsole('error', origErr, a);
+
+function applyLogSettings(settings) {
+  logger.configure(settings && typeof settings === 'object' ? settings : {});
+  logReady = true;
+  for (const [message, level] of pendingLogs.splice(0)) {
+    logger.writeMain(level, message, { root: dataRoot() });
+  }
 }
 // ---------- GPU 选择：排除虚拟显卡，强制 Chromium 使用真实硬件（否则无视频硬解，HEVC/4K 不可播） ----------
 const GPU_CACHE_TTL = 30 * 86400e3;   // 显卡很少变：结果缓存 30 天，冷启动免跑 PowerShell（慢机省 1-6s）
@@ -177,14 +201,6 @@ if (realGpu) {
   app.commandLine.appendSwitch('gpu-device-id', realGpu.device);
   console.log(`[GPU] 使用真实显卡 ${realGpu.vendor}:${realGpu.device}（虚拟显卡已排除，视频硬解可用）`);
 }
-
-const origLog = console.log, origErr = console.error;
-const fmtArg = (x) => {
-  if (typeof x === 'string') return x;
-  try { return JSON.stringify(x); } catch (e) { return '[unserializable]'; }
-};
-console.log = (...a) => { const s = a.map(fmtArg).join(' '); origLog(s); logLine(s); };
-console.error = (...a) => { const s = a.map(fmtArg).join(' '); origErr(s); logLine('[ERR] ' + s); };
 
 // ---------- 首运初始化：随包资源落到可写数据目录 ----------
 function firstRunSetup() {
@@ -254,14 +270,14 @@ appProtocol.handleApp(ipcMain,'app:set-titlebar-theme', (_e, mode) => {
 // ---------- 崩溃兜底：渲染进程崩溃自动重载（限 3 次防死循环），未捕获异常落盘不闪退 ----------
 const rendererReloads = new WeakMap();
 app.on('render-process-gone', (_e, wc, details) => {
-  logLine(`[Crash] renderer gone: ${details.reason} exitCode=${details.exitCode}`);
+  logLine(`[Crash] renderer gone: ${details.reason} exitCode=${details.exitCode}`, 'warn');
   try {
     const win = BrowserWindow.fromWebContents(wc);
     if (!win || win.isDestroyed()) return;
     const n = (rendererReloads.get(win) || 0) + 1;
     rendererReloads.set(win, n);
     if (n <= 3) {
-      logLine(`[Crash] 重载窗口（第 ${n} 次）`);
+      logLine(`[Crash] 重载窗口（第 ${n} 次）`, 'warn');
       wc.reload();
     } else {
       dialog.showErrorBox('QTM影视', '界面进程反复崩溃，已停止自动恢复。\n请重启应用；若持续出现请查看日志目录中的 main.log。');
@@ -269,7 +285,7 @@ app.on('render-process-gone', (_e, wc, details) => {
   } catch (err) {}
 });
 app.on('child-process-gone', (_e, details) => {
-  logLine(`[Crash] child-process gone: ${details.type} reason=${details.reason}`);
+  logLine(`[Crash] child-process gone: ${details.type} reason=${details.reason}`, 'warn');
   if (details.type === 'GPU' && details.reason === 'crashed' && decodeMode === 'auto') {
     writeFlags({ decodeMode: 'sw', disableHwAccel: true });
     logLine('[Crash] GPU 崩溃，已自动关闭硬件加速，下次启动生效');
@@ -284,10 +300,10 @@ app.on('child-process-gone', (_e, details) => {
   }
 });
 process.on('uncaughtException', (err) => {
-  try { logLine(`[Crash] uncaughtException: ${err && err.stack || err}`); } catch (e) {}
+  try { logLine(`[Crash] uncaughtException: ${err && err.stack || err}`, 'error'); } catch (e) {}
 });
 process.on('unhandledRejection', (reason) => {
-  try { logLine(`[Crash] unhandledRejection: ${reason && reason.stack || reason}`); } catch (e) {}
+  try { logLine(`[Crash] unhandledRejection: ${reason && reason.stack || reason}`, 'error'); } catch (e) {}
 });
 
 // ---------- 窗口创建 ----------
@@ -571,7 +587,11 @@ let profileStore;
 ipcMain.on('app:profile', (e, request) => {
   try {
     if (!appProtocol.applicationFrame(e)) throw Error('非应用窗口');
-    e.returnValue = profileStore(request);
+    const result = profileStore(request);
+    if (request?.op === 'put' && request.key === 'tvboxw_settings' && result?.ok) {
+      applyLogSettings(request.value);
+    }
+    e.returnValue = result;
   } catch (err) { e.returnValue = { error: err.message }; }
 });
 
@@ -609,15 +629,25 @@ appProtocol.handleApp(ipcMain,'app:log-diagnostic', (_e, entry) => {
   try {
     if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return false;
     const clean = playbackLog(entry, app.getVersion());
-    const dir = path.join(dataRoot(), 'logs');
-    fs.mkdirSync(dir, { recursive: true });
-    const f = path.join(dir, 'play-debug.log');
-    let stat = null;
-    try { stat = fs.statSync(f); } catch (e2) {}
-    if (stat && stat.size > 1024 * 1024) fs.writeFileSync(f, '');
-    fs.appendFileSync(f, `[${new Date().toISOString()}] ${JSON.stringify(clean)}\n`);
+    const level = playbackLogLevel(clean);
+    if (!logger.allows(level)) return true;
+    clean.level = level;
+    const line = `[${new Date().toISOString()}] ${JSON.stringify(clean)}`;
+    logger.writeLine('play', level, line, { root: dataRoot() });
     return true;
   } catch (e) { return false; }
+});
+
+// 渲染层只发送受控的级别、组件和短消息；地址、凭据和长标识由主日志统一脱敏。
+ipcMain.on('app:log-event', (e, entry) => {
+  try {
+    if (!appProtocol.applicationFrame(e) || !entry || typeof entry !== 'object') return;
+    const level = logger.normalizeLevel(entry.level, 'info');
+    const component = String(entry.component || 'Renderer').replace(/[^a-zA-Z0-9_.\-\u4e00-\u9fff]/g, '').slice(0, 32) || 'Renderer';
+    const message = String(entry.message == null ? '' : entry.message).slice(0, 600);
+    if (!message) return;
+    logger.writeMain(level, message, { component, root: dataRoot() });
+  } catch {}
 });
 
 appProtocol.handleApp(ipcMain,'app:open-path', (_e, which) => {
@@ -677,24 +707,46 @@ appProtocol.handleApp(ipcMain,'app:pin', e => {
   return win.isAlwaysOnTop();
 });
 appProtocol.handleApp(ipcMain,'app:player-count', () => playerWindows().length);
+appProtocol.handleApp(ipcMain,'app:hls-needs-gateway', (_e, hostname) =>
+  require('./gateway/outbound').needsGateway(hostname));
 
 // ---------- 生命周期 ----------
 let desktopStarted=false;
 app.whenReady().then(async () => {
   if (!gotLock || stopDev) return;   // 抢锁失败的实例：app.quit() 是异步的，这里必须守住，防止抢先起服务/窗口
+  const root = dataRoot();
+  logger.setRoot(root);
+  try {
+    profileStore = require('./profile').profile(root);
+    applyLogSettings(profileStore({ op: 'get', key: 'tvboxw_settings' }).value || {});
+  } catch (e) {
+    console.error('[Boot] 用户数据初始化失败:', e.message);
+    dialog.showErrorBox('TVBox Win 启动失败', `${e.message}`);
+    app.quit();
+    return;
+  }
   firstRunSetup();
   logLine(`[Boot] TVBox Win 启动: gpu=${realGpu ? realGpu.vendor + ':' + realGpu.device : '默认'} packaged=${app.isPackaged} version=${app.getVersion()} userData=${app.getPath('userData')}`);
   const { startServer } = require('./server');
   const backendBridge = require('./backend-bridge');
-  backendBridge.init({ dataRoot: dataRoot() });
+  backendBridge.init({ dataRoot: root });
   try {
-    profileStore = require('./profile').profile(dataRoot());
-    await startServer({ dataRoot: dataRoot(), profile: profileStore });
+    await startServer({ dataRoot: root, profile: profileStore });
     require('./source-import').initSourceImport({ ipcMain });
-    require('./backup-import').initBackupImport({ ipcMain, root: dataRoot(), profile: profileStore });
+    require('./backup-import').initBackupImport({
+      ipcMain,
+      root,
+      profile: profileStore,
+      onProfileImported: () => {
+        try {
+          applyLogSettings(profileStore({ op: 'get', key: 'tvboxw_settings' }).value || {});
+        } catch {}
+      }
+    });
     appProtocol.install(session.defaultSession);
     require('./mpv').init(ipcMain, app.getPath('temp'));
   } catch (e) {
+    console.error('[Boot] 服务启动失败:', e.message);
     // 端口链全部被占用等致命启动错误：必须给出可见提示，否则双击无窗永久挂死
     dialog.showErrorBox('QTM影视 启动失败', `${e.message}`);
     app.quit();
@@ -702,9 +754,9 @@ app.whenReady().then(async () => {
   }
   require('./downloads').initDownloads({ ipcMain, root: dataRoot(), downloadsDir: app.getPath('downloads') });
   try {
-    await require('./legacy-storage').migrate({session:session.defaultSession,BrowserWindow,root:dataRoot(),
+    await require('./legacy-storage').migrate({session:session.defaultSession,BrowserWindow,root,
       port:Number.isInteger(legacyPort) && legacyPort>0 && legacyPort<=65535 ? legacyPort : 8990});
-  } catch (e) { logLine('[Migrate] 旧版页面存储迁移失败 ' + e.message); }
+  } catch (e) { logLine('[Migrate] 旧版页面存储迁移失败 ' + e.message, 'warn'); }
   backendBridge.start();
 
   mainWindow = createMainWindow();

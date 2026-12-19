@@ -3,7 +3,7 @@
 const { createInterface } = require('node:readline');
 
 // 只接收可计量的字段，不让整条 URL、请求头或解析结果进入播放诊断。
-const textFields = new Set(['event', 'session', 'site', 'siteName', 'kind', 'stage', 'reason', 'provider', 'codec', 'format']);
+const textFields = new Set(['event', 'level', 'session', 'site', 'siteName', 'kind', 'stage', 'reason', 'provider', 'codec', 'format']);
 const numericFields = new Set([
   'attempt', 'lineIndex', 'epIndex', 'durationMs', 'detailMs', 'loginWaitMs', 'resolveMs', 'mediaMs',
   'readyMs', 'frameMs', 'waitMs', 'seekMs', 'slowestSeekMs', 'seeks', 'stalls', 'stallMs',
@@ -58,30 +58,67 @@ function logPreview(name, text, truncated = false) {
     if (name === 'backend.log' && line.startsWith('{')) {
       try {
         const item = JSON.parse(line);
-        if (item.req) return JSON.stringify({ time: Number(item.time), event: 'request', route: classify(item.req.url) });
+        if (item.req) return JSON.stringify({
+          time: Number(item.time),
+          level: item.level || 'info',
+          event: 'request',
+          route: classify(item.req.url)
+        });
+        if (item.event === 'backend' && typeof item.message === 'string') {
+          return JSON.stringify({ ...item, message: redact(item.message) });
+        }
+        if (item.event) return JSON.stringify(item);
       } catch { /* 普通文本按行脱敏。 */ }
     }
     return redact(line);
   }).join('\n');
 }
 
+// 播放诊断按事件类型分级：失败为 error，自动回退/恢复为 warn，
+// 高频帧级统计只放在 debug，便于按日志等级控制体积。
+function playbackLogLevel(data) {
+  if (data && typeof data.level === 'string') {
+    const value = data.level.toLowerCase();
+    if (['error', 'warn', 'info', 'debug'].includes(value)) return value;
+  }
+  const event = String(data?.event || '');
+  if (['play_fail', 'detail_fail'].includes(event)) return 'error';
+  if ([
+    'mpv_error', 'mpv_fallback', 'audio_fallback', 'remux_fallback', 'audio_stop', 'audio_retry',
+    'slow_seek', 'sub_fail', 'sub_extract_fail', 'sub_tap_fallback', 'online_sub_miss',
+    'online_sub_partial', 'share_sub_miss', 'stall_recovered', 'resume_refresh'
+  ].includes(event)) return 'warn';
+  if (['remux_frame', 'audio_decoded'].includes(event)) return 'debug';
+  return 'info';
+}
+
+function backendLevel(value) {
+  const level = Number(value);
+  if (!Number.isFinite(level) || level <= 0) return 'info';
+  if (level >= 50) return 'error';
+  if (level >= 40) return 'warn';
+  if (level >= 30) return 'info';
+  return 'debug';
+}
+
 function compactBackendLog(write, clock = Date.now) {
   const requests = new Map();
   const buckets = new Map();
-  const emit = (fields, at = clock()) => write(JSON.stringify({ time: at, ...fields }) + '\n');
+  const emit = (fields, at = clock(), level = 'info') =>
+    write(JSON.stringify({ time: at, level, ...fields }) + '\n', level);
 
   function flush() {
-    for (const [route, summary] of buckets) emit({ event: 'requests', route, ...summary });
+    for (const [route, summary] of buckets) emit({ event: 'requests', route, ...summary }, clock(), 'info');
     buckets.clear();
     const cutoff = clock() - 180000;
     for (const [id, item] of requests) {
       if (item.at < cutoff) {
-        emit({ event: 'request_pending', route: item.route, elapsedMs: clock() - item.at });
+        emit({ event: 'request_pending', route: item.route, elapsedMs: clock() - item.at }, clock(), 'warn');
         requests.delete(id);
       }
     }
   }
-  function line(raw) {
+  function line(raw, fallbackLevel = 'info') {
     if (!raw) return;
     let item;
     if (raw.startsWith('{')) {
@@ -100,6 +137,10 @@ function compactBackendLog(write, clock = Date.now) {
       const ms = Math.max(0, Math.round(item.responseTime ?? (at - (request?.at || at))));
       const code = Number(item.res.statusCode) || 0;
       const closed = item.msg === 'stream closed prematurely';
+      const level = closed ? 'warn'
+        : (code >= 500 || code === 0) ? 'error'
+        : (code >= 400 || ms >= 3000) ? 'warn'
+        : 'info';
       if (route === 'health' || route.startsWith('stream/')) {
         const summary = buckets.get(route) || { count: 0, completed: 0, earlyClose: 0, errors: 0, slow: 0, maxMs: 0 };
         summary.count++;
@@ -111,7 +152,7 @@ function compactBackendLog(write, clock = Date.now) {
         buckets.set(route, summary);
         if (code > 0 && code < 400 && !closed && ms < 3000) return;
       }
-      emit({ event: closed ? 'early_close' : 'request', route, code, ms }, at);
+      emit({ event: closed ? 'early_close' : 'request', route, code, ms }, at, level);
       return;
     }
     // 结构化账号日志只保留步骤、返回码和耗时，不输出参数或分享标识。
@@ -120,25 +161,34 @@ function compactBackendLog(write, clock = Date.now) {
         const entry = JSON.parse(raw.slice(raw.indexOf('{')));
         const safe = { event: 'quark', step: tagOf(entry.step) };
         for (const k of ['status', 'code', 'costMs']) if (Number.isFinite(entry[k])) safe[k] = entry[k];
-        emit(safe);
-      } catch { emit({ event: 'quark', step: 'unknown' }); }
+        const status = Number(safe.status || 0), code = Number(safe.code || 0);
+        const level = (status >= 500 || code >= 500) ? 'error'
+          : (status >= 400 || code < 0 || (code > 0 && code !== 200)) ? 'warn' : 'info';
+        emit(safe, Number(entry.time) || clock(), level);
+      } catch { emit({ event: 'quark', step: 'unknown' }, clock(), 'warn'); }
       return;
     }
     if (item) {
-      emit({ event: 'backend', level: Number(item.level) || 0, message: redact(item.msg || item.err?.message || '') }, Number(item.time) || clock());
+      const level = backendLevel(item.level);
+      emit({
+        event: 'backend',
+        backendLevel: Number(item.level) || 0,
+        message: redact(item.msg || item.err?.message || '')
+      }, Number(item.time) || clock(), level);
       return;
     }
-    write('[' + new Date(clock()).toISOString() + '] ' + redact(raw) + '\n');
+    const level = ['error', 'warn', 'info', 'debug'].includes(fallbackLevel) ? fallbackLevel : 'info';
+    emit({ event: 'backend', message: redact(raw) }, clock(), level);
   }
   return { line, flush };
 }
 
 function attachBackendLog(child, write) {
   const log = compactBackendLog(write);
-  for (const input of [child.stdout, child.stderr]) {
+  for (const [input, fallbackLevel] of [[child.stdout, 'info'], [child.stderr, 'error']]) {
     const reader = createInterface({ input, crlfDelay: Infinity });
     reader.on('line', raw => {
-      try { log.line(raw); } catch { /* 日志异常不能打断主进程 */ }
+      try { log.line(raw, fallbackLevel); } catch { /* 日志异常不能打断主进程 */ }
     });
     reader.on('error', () => {});
   }
@@ -191,4 +241,7 @@ function createStreamStats(write) {
   return { record, flush };
 }
 
-module.exports = { playbackLog, logPreview, redact, compactBackendLog, attachBackendLog, createStreamStats };
+module.exports = {
+  playbackLog, playbackLogLevel, logPreview, redact,
+  compactBackendLog, attachBackendLog, createStreamStats
+};

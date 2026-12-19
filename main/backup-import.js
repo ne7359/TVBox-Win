@@ -47,7 +47,7 @@ async function saveBackup(root, data, kind) {
   }
 }
 
-async function restore({ root, profile, engine = engineDB }, kind, text) {
+async function restore({ root, profile, engine = engineDB, onProfileImported }, kind, text) {
   const { parseBackup, engineSnapshot, MAX_ENGINE } = await import('../renderer/js/settings/backup-format.js');
   const pack = parseBackup(kind, text);
   for (const source of pack.profile?.tvbox_user_sources || []) {
@@ -74,6 +74,7 @@ async function restore({ root, profile, engine = engineDB }, kind, text) {
   try {
     if (pack.engine) await engine(pack.engine);
     local?.commit();
+    onProfileImported?.();
     return { backup };
   } catch (error) {
     // 引擎可能已替换内存中的配置才返回失败，超时也要尝试恢复。

@@ -1,12 +1,11 @@
 const { ENGINE, GATEWAY } = require('../../lib/transport');
-const fs = require('fs');
-const path = require('path');
 const { redact, createStreamStats } = require('../diagnostics');
+const logger = require('../logger');
 const { BACKEND_URL } = require('../backend-bridge');
 
 const runtime = {
   dataRoot: '.', streamBytes: 0,
-  streamStats: createStreamStats(stats => console.log('[Stream] ' + JSON.stringify(stats)))
+  streamStats: createStreamStats(stats => console.debug('[Stream] ' + JSON.stringify(stats)))
 };
 const gatewayURL = () => GATEWAY;
 
@@ -26,11 +25,9 @@ function isBackendProxyStreamUrl(u) {
 const CONT_DEBUG = process.env.TVBOX_STREAM_DEBUG === '1';
 function streamDebug(msg) {
   if (!CONT_DEBUG) return;
-  try {
-    const dir = path.join(runtime.dataRoot, 'logs');
-    fs.mkdirSync(dir, { recursive: true });
-    fs.appendFileSync(path.join(dir, 'stream-debug.log'), '[' + new Date().toISOString() + '] ' + redact(msg) + '\n');
-  } catch {}
+  logger.writeLine('stream', 'debug', '[' + new Date().toISOString() + '] ' + redact(msg), {
+    root: runtime.dataRoot
+  });
 }
 function contDbg(msg) { streamDebug('[cont] ' + msg); }
 
