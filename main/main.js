@@ -378,11 +378,10 @@ function createWindow(kind, title, url, bounds) {
     icon: path.join(__dirname, '..', 'renderer', 'assets', 'icon-512.png'),
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
-      // mac mpv 安全开关（默认关）：把主进程的环境变量决定传给 preload，
-      // preload 据此决定是否暴露 mpvOpen；判定逻辑与 main/mpv.js 的
-      // macMpvEnabled 一致（darwin 且 TVBOX_MAC_MPV=1）。
-      additionalArguments: process.platform === 'darwin' &&
-        process.env.TVBOX_MAC_MPV === '1' ? ['--tvbox-mac-mpv=1'] : [],
+      // mac mpv 开关：宿主随包存在即默认启用，TVBOX_MAC_MPV=0 强制关、
+      // =1 强制开。把主进程的判定传给 preload，preload 据此决定是否暴露
+      // mpvOpen；判定逻辑统一在 main/mpv.js 的 macMpvEnabled。
+      additionalArguments: require('./mpv').macMpvEnabled() ? ['--tvbox-mac-mpv=1'] : [],
       contextIsolation: true,
       nodeIntegration: false,
       spellcheck: false

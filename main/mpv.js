@@ -9,12 +9,18 @@ const {Readable} = require('node:stream');
 const {createInterface} = require('node:readline');
 const transport = require('../lib/transport');
 const {trusted,applicationFrame} = require('./protocol');
-// macOS libmpv 宿主安全开关：默认关（mac 走 Chromium 兜底），只有显式设置
-// TVBOX_MAC_MPV=1 才启用未真机验证的 Swift 宿主。preload 靠 main.js 传的
-// additionalArguments 知道开关状态（沙箱 preload 读不到环境变量），三处必须一致：
-// 这里、main/main.js 的 additionalArguments、main/preload.js 的 mpvOpen 暴露条件。
-function macMpvEnabled(platform=process.platform,env=process.env) {
-  return platform==='darwin' && env.TVBOX_MAC_MPV==='1';
+// macOS libmpv 宿主开关：宿主已随包发布（Actions 编译验证通过），默认启用——
+// 宿主文件存在就可用，具体走哪个内核由设置「播放内核」决定（自动/libmpv/
+// Chromium），宿主启动失败自动回退 Chromium。环境变量作强制覆盖：
+// TVBOX_MAC_MPV=0 强制关（回退旧行为），=1 强制开（宿主缺失时启动失败回退）。
+// preload 靠 main.js 传的 additionalArguments 知道开关状态（沙箱 preload
+// 读不到环境变量），三处必须一致：这里、main/main.js 的 additionalArguments、
+// main/preload.js 的 mpvOpen 暴露条件。
+function macMpvEnabled(platform=process.platform,env=process.env,hostExists) {
+  if (platform!=='darwin') return false;
+  if (env.TVBOX_MAC_MPV==='0') return false;
+  if (env.TVBOX_MAC_MPV==='1') return true;
+  return hostExists ?? fs.existsSync(hostExecutable(platform));
 }
 // 宿主可执行文件路径：Windows 不变；mac 打包后在 Resources/mpv-mac/（extraResources），
 // 开发时在 tools/mpv-mac/（CI 的 scripts/build-mac-host.cjs 产物）。
