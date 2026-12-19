@@ -40,8 +40,13 @@ const args = [
   '-O',
   '-target', target,
   '-I', path.join(root, 'native-mac', 'mpv'),
-  '-L', libDir,
-  '-lmpv',
+  // 直接传带版本号的库文件路径链接：IINA 的库叫 libmpv.2.dylib，
+  // 没有无版本号的 libmpv.dylib，写 -L lib -lmpv 链接器会报 library 'mpv' not found。
+  // 产物里记录的是库自己的 install_name（@rpath/libmpv.2.dylib），
+  // 与运行时 rpath @executable_path/lib 配合，打包后照常加载。
+  path.join(libDir, 'libmpv.2.dylib'),
+  // 消 OpenGL 过时警告（Cmpv.h 里也有 define，双保险），让真错误醒目
+  '-Xcc', '-DGL_SILENCE_DEPRECATION=1',
   '-framework', 'OpenGL',
   '-framework', 'IOSurface',
   '-framework', 'CoreFoundation',
