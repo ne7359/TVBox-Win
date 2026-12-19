@@ -18,6 +18,9 @@ test('豆瓣导航卡片按片名搜索，海报地址与请求头分开，其�
   assert.equal(posterUrl(other), other);
   assert.equal(searchTitle({vod_id:'msearch:片名'}), '片名');
   assert.equal(searchTitle({vod_id:12345}), '');
+  // 豆瓣脚本 vod_id 为 msearch:+分类数字，片名在 vod_name，不能搜数字
+  assert.equal(searchTitle({vod_id:'msearch:1', vod_name:'想看的视频'}), '想看的视频');
+  assert.equal(searchTitle({vod_id:'msearch:2'}), '');
 });
 
 test('外部源配置、CMS、内置 JS 源库及直播列表', async t => {

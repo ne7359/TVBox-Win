@@ -88,6 +88,9 @@ test('CI mac 步骤顺序正确且宿主失败不静默，package.json 随包带
   const buildScript = fs.readFileSync(path.join(root, 'scripts', 'build-mac-host.cjs'), 'utf8');
   assert.ok(!buildScript.includes("'-lmpv'"), '不能用 -lmpv 链接，库名是 libmpv.2.dylib');
   assert.ok(buildScript.includes("path.join(libDir, 'libmpv.2.dylib')"), '应直接传 libmpv.2.dylib 路径给 swiftc');
+  // 真机实测 flip=1 画面上下颠倒，IOSurface 路径必须 flip=0
+  const host = fs.readFileSync(path.join(root, 'native-mac', 'PlayerMac.swift'), 'utf8');
+  assert.ok(host.includes('var flip: Int32 = 0'), 'mac IOSurface 渲染 flip 必须为 0，否则画面上下颠倒');
   const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
   assert.ok(pkg.build.mac.extraResources[0].filter.includes('TVBoxPlayerMac'));
   assert.ok(pkg.build.asarUnpack.some(x => x.includes('koffi-darwin-arm64')));
