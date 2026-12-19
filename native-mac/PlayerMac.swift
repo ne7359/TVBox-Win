@@ -343,7 +343,7 @@ final class Host {
         var cArgs: [UnsafePointer<CChar>?] = args.map { UnsafePointer(strdup($0)) }
         cArgs.append(nil)
         defer { for p in cArgs { if let p = p { free(UnsafeMutablePointer(mutating: p)) } } }
-        let rc = cArgs.withUnsafeBufferPointer { mpv_command(mpv, $0.baseAddress) }
+        let rc = cArgs.withUnsafeMutableBufferPointer { mpv_command(mpv, $0.baseAddress) }
         if rc < 0 { throw HostError(message: args.first ?? "command") }
     }
 
