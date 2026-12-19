@@ -758,3 +758,27 @@ test('XBPQ 规则适配器解析分类、详情选集和 iframe 播放地址', a
   const play = await xbpqEngineCall({}, site, 'play', { id: base + '/d/192.html?action=get&p=1' });
   assert.equal(play.url, 'https://cdn.example/a.m3u8');
 });
+
+test('审计回归：Jpys/Douban2/AppV7站名/OttLive直播/PQ规则/两字站名语料别称', () => {
+  const { resolveSiteEngine } = require('../lib/ext-source-engine')._internal;
+  const site = (name, api, ext) => ({ name, api, type: 3, ext });
+  assert.equal(resolveSiteEngine(site('金牌 • 影视', 'csp_Jpys')).alias, 'wencai');
+  assert.equal(resolveSiteEngine(site('文采┃秒播', 'csp_JpysGuard')).alias, 'wencai');
+  assert.equal(resolveSiteEngine(site('豆瓣', 'csp_Douban2')).alias, 'douban');
+  // AppV7 不能一律大师兄：按站名区分，含小虎斑 CAT 包与王二小 Guard 包形态
+  assert.equal(resolveSiteEngine(site('粉猪|软件', 'csp_HBAppV7CAT')).alias, 'appv7fenzhu');
+  assert.equal(resolveSiteEngine(site('💥柚子┃秒播💥', 'csp_WexAppV7Guard')).alias, 'appv7xiaoyouzi');
+  assert.equal(resolveSiteEngine(site('零七|软件', 'csp_HBAppV7CAT')).alias, 'appv7linglingqi');
+  assert.equal(resolveSiteEngine(site('师兄 • APP', 'csp_AppV7')).alias, 'appv7dashixiong');
+  // OttLive ext 为 m3u 直播列表走直播引擎；已有别名映射的站不被直播规则抢走
+  const live = resolveSiteEngine(site('虎丫|直播', 'csp_HBOttLiveCAT', 'https://sub.ottiptv.cc/huyayqk.m3u'));
+  assert.equal(live.engine, 'live'); assert.match(live.liveUrl, /\.m3u$/);
+  assert.equal(resolveSiteEngine(site('豆瓣', 'csp_NewDouBanGuard', 'https://x.example/a.txt')).alias, 'douban');
+  // PQ 规则（缺播放链接字段）可执行
+  const pq = { '分类url': 'https://x.example/{cateId}', '分类': '电影$1', '数组': 'a&&</a>', '标题': 't&&x', '链接': 'href="&&"', '播放数组': 'b&&</b>', '播放列表': 'c&&</c>' };
+  assert.equal(resolveSiteEngine(site('修罗|网站', 'csp_HBPQCAT', pq)).engine, 'xbpq');
+  // 两字站名语料别称
+  assert.equal(resolveSiteEngine(site('一起 • APP', 'csp_AppYQK')).engine, 'drpy');
+  assert.equal(resolveSiteEngine(site('苹果┃秒播', 'csp_WexAiPingGuoGuard')).engine, 'drpy');
+  assert.equal(resolveSiteEngine(site('呦呦 • DJ', 'csp_Djuu')).engine, 'drpy');
+});
