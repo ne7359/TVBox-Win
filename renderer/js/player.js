@@ -315,6 +315,9 @@ async function doSelect(startSeek, { refresh = false, paused = false, fromStart 
   // 成功后再按返回的原始地址判断是否延长到 150s。
   S.watchdog = setTimeout(() => {
     if (gen === S.gen && !S.canplayed) {
+      // 原生内核一直没起播（如 mac 宿主首次运行异常）：先按恢复链回退
+      // （自动模式切 Chromium），而不是直接报加载超时让用户播不了。
+      if (S.nativeTimeoutFallback?.()) return;
       fail('timeout', '加载超时');
     }
   }, 90000);
@@ -367,7 +370,8 @@ async function doSelect(startSeek, { refresh = false, paused = false, fromStart 
   if (S.panProxy && gen === S.gen && !S.canplayed) {
     clearTimeout(S.watchdog);
     S.watchdog = setTimeout(() => {
-      if (gen === S.gen && !S.canplayed) fail('timeout', '加载超时');
+      if (gen === S.gen && !S.canplayed && !S.nativeTimeoutFallback?.())
+        fail('timeout', '加载超时');
     }, 150000);
     S.slowHintTimer = setTimeout(() => {
       if (gen === S.gen && !S.canplayed) showLoad(true, '大文件冷启动中（4K 原画通常 30~60 秒），请稍候…');
@@ -389,6 +393,7 @@ function mountStream(gen, startSeek, useHls, extSubs, paused, media, recovery) {
   const onCanPlay = () => {
     if (gen !== S.gen || S.canplayed) return;
     S.canplayed = true;
+    S.nativeTimeoutFallback = null;
     S.subtitleDuration = video.duration;
     monitor.ready();
     S.startMs = performance.now() - S.requestedAt;
@@ -457,6 +462,10 @@ function mountStream(gen, startSeek, useHls, extSubs, paused, media, recovery) {
   const preference=S.options.playerEngine;
   const driver=chooseEngine({preference,native:!!window.tvboxNative?.mpvOpen,hls:useHls,
     media,headers:S.curHeader,recovery});
+  // 内核选择落诊断日志：HEVC 等解码失败时看 play-debug.log 这行，
+  // 能分清是走了 Chromium（设置/私有 HLS 头）还是 libmpv 本身失败。
+  logDiag({event:'engine_select',kind:driver,reason:preference||'auto',
+    stage:useHls?'hls':'direct'});
   if (recovery?.software) S.options={...S.options,videoDecoder:'software'};
   S.disableSharedTexture=!!recovery?.texture;
   function nativeError(reason) {
@@ -474,6 +483,18 @@ function mountStream(gen, startSeek, useHls, extSubs, paused, media, recovery) {
     saveProgress();
     doSelect(position,{paused:stayPaused,fromStart:true,recovery:next});
   }
+  // 看门狗超时时若原生内核还没起播，走同一条恢复链（自动→Chromium）；
+  // 返回是否已接管，手动 libmpv 模式不静默切换、仍报超时。
+  S.nativeTimeoutFallback = driver==='mpv' ? () => {
+    if (gen !== S.gen || S.canplayed) return false;
+    const next=recoverEngine({reason:'timeout',started:false,preference,hls:useHls,
+      decoder:S.options.videoDecoder,shared:!S.disableSharedTexture,recovery});
+    if (!next) return false;
+    logDiag({event:'mpv_fallback',reason:next.browser?'browser':'software',stage:'timeout'});
+    if (next.browser) toast('原生内核启动超时，正在尝试兼容播放','',2800);
+    doSelect(startSeek,{paused,fromStart:true,recovery:next});
+    return true;
+  } : null;
   function browserError({code,playlist}) {
     if (playlist) return fail('network','HLS 错误：'+playlist);
     if (S.remuxActive) return remux.fail('decode');
