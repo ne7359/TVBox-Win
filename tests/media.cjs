@@ -29,6 +29,15 @@ make('-i', 'sample.mkv', '-map', '0:v', '-map', '0:a:1', '-map', '0:s:0', '-c', 
 make('-i', 'sample.mkv', '-map', '0', '-c', 'copy', '-c:s', 'ass', 'ass.mkv');
 make('-i', 'sample.mkv', '-map', '0:v', '-map', '0:a', '-c', 'copy', '-movflags', '+faststart', 'mixed.mp4');
 make('-i', 'sample.mp4', '-sn', '-c', 'copy', '-f', 'hls', '-hls_time', '2', 'sample.m3u8');
+// 独立音视频复用的两档 HLS，验证真实换档（包括已完全缓冲的短片）。
+make('-f','lavfi','-i','testsrc2=size=640x360:rate=24:duration=28',
+ '-f','lavfi','-i','sine=frequency=330:duration=28',
+ '-filter_complex','[0:v]split=2[a][b];[a]scale=320:180[lo];[b]scale=640:360[hi]',
+ '-map','[lo]','-map','1:a','-map','[hi]','-map','1:a',
+ '-c:v','libx264','-preset','ultrafast','-b:v:0','250k','-b:v:1','900k','-threads','3',
+ '-g','48','-keyint_min','48','-sc_threshold','0','-c:a','aac','-b:a','96k',
+ '-var_stream_map','v:0,a:0 v:1,a:1','-f','hls','-hls_time','2','-hls_list_size','0',
+ '-master_pl_name','master.m3u8','-hls_segment_filename','s%v_%02d.ts','index%v.m3u8');
 // 用小画面长片覆盖真实的 18 分 41 秒续播位置，验证没有从头扫描整个文件。
 make('-f', 'lavfi', '-i', 'color=c=navy:size=192x108:rate=12:duration=1160', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=1160', '-c:v', 'libx264', '-threads', '2', '-preset', 'ultrafast', '-g', '48', '-ar', '48000', '-ac', '2', '-c:a', 'eac3', '-b:a', '128k', 'long.mkv');
 const gw = require('../main/server');
@@ -150,6 +159,11 @@ for (const name of ['sample.mp4','sample.m3u8']) {
   env:{...process.env,TVBOX_WIN_BACKEND_PORT:'',TVBOX_WIN_PORT:''},stdio:'inherit',windowsHide:true,timeout:18000
  });
 }
+const qualityEnv={...process.env,TVBOX_TEST_HLS:dir};
+delete qualityEnv.ELECTRON_RUN_AS_NODE;
+cp.execFileSync(require('electron'),[path.resolve(__dirname,'quality.cjs')],{
+  env:qualityEnv,stdio:'inherit',windowsHide:true,timeout:45000
+});
 cp.execFileSync(process.execPath, [path.resolve(__dirname, '../scripts/smoke.js')], {
  env: { ...process.env, Path: path.dirname(ff) + path.delimiter + process.env.PATH,
    TVBOX_TEST_NATIVE: path.join(dir, 'sample.mkv'), TVBOX_TEST_MEDIA: path.join(dir, 'sample.mp4'), TVBOX_TEST_MKV: path.join(dir, 'long.mkv') },

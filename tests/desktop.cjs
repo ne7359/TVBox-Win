@@ -107,6 +107,40 @@ async function testSourceImport(profile) {
   settings.destroy();
   console.log('PASS settings / QTM Chinese JSON local import / warehouse file expansion / backup');
 }
+async function testPython() {
+  const {createRuntime}=require(path.join(project,'lib/python/runtime.cjs'));
+  const code = `
+from base.spider import Spider
+import os, requests
+from Crypto.Cipher import AES
+class Spider(Spider):
+    def init(self, extend):
+        self.name = extend
+    def homeContent(self, filter):
+        return {'list':[{'vod_name':self.name}], 'local':os.path.exists('C:/Users')}
+    def categoryContent(self, tid, pg, filter, extend):
+        return requests.post('https://media.example/list',data={'page':pg}).json()
+    def detailContent(self, ids):
+        self.selected = ids[0]
+        return {'list':[{'vod_play_url':'第一集$1'}]}
+    def playerContent(self, flag, id, vipFlags):
+        return {'url':'https://media.example/'+self.selected+'.m3u8'}
+`;
+  const runtime=createRuntime('https://rules.example/test.py','测试站点',code,async input=>{
+    assert.equal(input.method,'POST');
+    assert.equal(input.body,'page=2');
+    return {status:200,url:input.url,headers:{},bytes:Buffer.from('{"list":[{"vod_id":"123"}]}')};
+  });
+  try {
+    await runtime.initialize();
+    assert.deepEqual(await runtime.call('homeContent',[true]),{list:[{vod_name:'测试站点'}],local:false});
+    const category=await runtime.call('categoryContent',['1','2',true,{}]);
+    await runtime.call('detailContent',[[category.list[0].vod_id]]);
+    assert.equal((await runtime.call('playerContent',['test','1',[]])).url,'https://media.example/123.m3u8');
+    console.log('PASS isolated Python Spider / HTTP fixture / retained detail and play state');
+  } finally {runtime.close();}
+}
+
 async function run(){
   const ses=session.defaultSession;
   bridge.init({dataRoot:root});
@@ -149,6 +183,7 @@ async function run(){
   console.log('PASS application protocol, engine via named pipe, POST and downloads');
   win.destroy();
   await testSourceImport(profile);
+  await testPython();
 }
 app.whenReady().then(run).then(()=>finish(0),e=>{console.error(e);finish(1);});
 function finish(code){

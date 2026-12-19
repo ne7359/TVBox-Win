@@ -1,3 +1,16 @@
+// A master playlist can repeat the same audio track in every rendition.
+// Expose just the current program and any shared tracks to the track menus.
+export function programTracks(tracks, video) {
+  return tracks.filter(track => !video?.programs?.length || !track.programs?.length ||
+    track.programs.some(id => video.programs.includes(id)));
+}
+
+export function matchingTrack(tracks, previous) {
+  return tracks.find(t => t.id === previous?.id) ||
+    tracks.find(t => t.lang === previous?.lang && t.title === previous?.title) ||
+    tracks.find(t => t.lang && t.lang === previous?.lang) || tracks[0];
+}
+
 // Use the same control/event surface as the browser fallback. Only the active
 // session installs overrides, so Hls.js always gets a real HTMLMediaElement.
 export function openNative(video, state, media, onError) {
@@ -13,8 +26,12 @@ export function openNative(video, state, media, onError) {
   let current=0, duration=NaN, buffered=0, seeking=false, waiting=false, dropped=0;
   let volume=video.volume, muted=video.muted, speed=video.playbackRate, pip;
   let width=0, height=0, tracks, pendingSeek, surfaceMode='d3d11';
+  let levels=[], defaultLevel=-1, manualLevel=-1, subtitleId;
   const emit = name => video.dispatchEvent(new Event(name));
-  function send(key,value) { if (id && !closed) api.mpvControl(id,key,value); }
+  function send(key,value) {
+    if (key==='sid') subtitleId=value;
+    if (id && !closed) api.mpvControl(id,key,value);
+  }
   function play() {
     if (ended) seek(0);
     if (paused) { paused=false; send('pause',false); emit('play'); emit('playing'); }
@@ -110,7 +127,14 @@ export function openNative(video, state, media, onError) {
     if (event.kind==='frame') return delivered(surfaceMode);
     if (event.kind==='texture-error') return onError('texture');
     if (event.kind==='error') return onError();
-    if (event.kind==='tracks') {tracks=event;return;}
+    if (event.kind==='tracks') {
+      tracks=event;
+      if (state.hlsMode) {
+        levels=event.tracks.filter(t=>t.type==='video');
+        defaultLevel=Math.max(0,levels.findIndex(t=>t.selected));
+      }
+      return;
+    }
     if (event.kind!=='state') return;
     width=event.w;
     height=event.h;
@@ -191,8 +215,33 @@ export function openNative(video, state, media, onError) {
   start().catch(playbackError);
   return {
     canvas,send,resize,
+    get levels(){return levels;},
+    get manualLevel(){return manualLevel;},
+    get currentLevel(){return manualLevel<0 ? defaultLevel : manualLevel;},
+    selectLevel(index) {
+      const level=levels[index===-1 ? defaultLevel : index];
+      if (!level || closed) return;
+      const previousAudio=state.audioTracks[state.audioIdx];
+      const previousSub=state.embeddedSubs.find(t=>t.id===subtitleId);
+      const changed=level!==levels[this.currentLevel];
+      manualLevel=index;
+      if (!changed) return;
+      send('vid',level.id);
+      const meta=this.meta;
+      const audio=matchingTrack(meta.audioTracks,previousAudio);
+      if (audio && audio.id!==previousAudio?.id) send('aid',audio.id);
+      if (previousSub) {
+        const sub=matchingTrack(meta.subtitleTracks,previousSub);
+        if (sub?.id!==previousSub.id) send('sid',sub?.id ?? 'no');
+      }
+      state.audioTracks=meta.audioTracks;
+      state.audioIdx=meta.audioTracks.indexOf(audio);
+      state.embeddedSubs=meta.subtitleTracks;
+      state.videoCodec=level.videoCodec;
+    },
     get meta(){
-      const list=type=>(tracks?.tracks||[]).filter(t=>t.type===type).map(t=>({
+      const current=programTracks(tracks?.tracks||[],levels[this.currentLevel]);
+      const list=type=>current.filter(t=>t.type===type).map(t=>({
         ...t,trackId:t.id,name:t.title||t.lang||(type==='audio'?'音轨 ':'字幕 ')+t.id,isText:!/pgs|dvd_subtitle/i.test(t.codec)
       }));
       return {container:tracks?.container?.split(',')[0], videoCodec:tracks?.codec,

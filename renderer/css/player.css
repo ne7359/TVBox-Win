@@ -67,6 +67,13 @@ body { background: var(--bg-1); }
 }
 .center-box.hidden { display: none; }
 .center-box .cb-text { color: var(--text-2); font-size: 14px; }
+#fatalBox { padding: 16px; text-align: center; }
+#fatalBox .row { flex-wrap: wrap; }
+#fatalBox .login-lock, #fatalBox.login-required > svg:first-child { display: none; }
+#fatalBox.login-required .login-lock { display: block; color: var(--accent); }
+#fatalTitle { font-size: 19px; color: white; overflow-wrap: anywhere; }
+#fatalText { max-width: 38em; line-height: 1.75; overflow-wrap: anywhere; }
+#fatalBox.login-required #fatalText { max-width: 29em; white-space: pre-line; color: #cdcdd3; text-wrap: balance; }
 .big-play {
   width: 84px; height: 84px;
   border-radius: 50%;
@@ -220,6 +227,26 @@ body { background: var(--bg-1); }
 .cbtn.active { color: var(--accent); }
 .cbtn:disabled { opacity: 0.35; cursor: not-allowed; }
 #btnFs { font-size: 12px; }
+#btnQuality {
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+#btnQuality::after {
+  content: '';
+  display: inline-block;
+  width: 6px; height: 6px;
+  border-top: 1.5px solid currentColor;
+  border-left: 1.5px solid currentColor;
+  transform: rotate(45deg);
+  margin: 0 1px 0 8px;
+}
+#btnQuality[aria-expanded="true"] { background: rgba(255,255,255,.14); }
+#qualityMenu { font-variant-numeric: tabular-nums; }
+#qualityMenu .cm-item::before { content: ''; width: 13px; color: var(--accent); }
+#qualityMenu .cm-item.active::before { content: '✓'; }
+#qualityMenu .quality-detail { color: var(--text-3); font-size: 11.5px; }
 
 .time-label {
   font-size: 12.5px;
@@ -522,7 +549,8 @@ button.cm-item { background: transparent; border: 0; width: 100%; text-align: le
 :fullscreen .side { transition: transform 0.25s ease, opacity 0.25s; }
 
 /* 窄屏 */
-@media (max-width: 900px) {
+/* The minimum player window still fits the controls beside the episode panel. */
+@media (max-width: 850px) {
   .side { position: absolute; right: 0; top: var(--tbh); bottom: 0; z-index: 30; box-shadow: var(--shadow-2); }
 }
 

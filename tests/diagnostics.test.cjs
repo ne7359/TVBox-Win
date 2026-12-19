@@ -1,6 +1,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { compactBackendLog, playbackLog, logPreview, createStreamStats, redact } = require('../main/diagnostics');
+const { compactBackendLog, playbackLog, playbackLogLevel, logPreview, createStreamStats, redact } = require('../main/diagnostics');
 
 test('高频推流和健康检查按时间窗口合并，不保留带有签名的播放地址', () => {
   let now = 10;
@@ -24,6 +24,8 @@ test('高频推流和健康检查按时间窗口合并，不保留带有签名�
   assert.equal(summary.completed, 99);
   assert.equal(summary.earlyClose, 1);
   assert.equal(summary.maxMs, 500);
+  assert.equal(summary.level, 'info');
+  assert.equal(events.find(e => e.event === 'early_close').level, 'warn');
   assert(events.some(e => e.route === 'spider/muou/detail' && e.ms === 2281));
   assert(events.some(e => e.event === 'early_close'));
 });
@@ -37,6 +39,10 @@ test('播放日志只保留允许的字段和数字，丢弃直链、异常正�
   assert.deepEqual(playbackLog({ event: 'audio_decoded', audioBytes: 512, audio: 'privatevalue' }, 'test'),
     { version: 'test', event: 'audio_decoded', audioBytes: 512 });
   assert(!redact('Cookie: privatevalue').includes('privatevalue'));
+  assert.equal(playbackLogLevel({ event: 'play_fail' }), 'error');
+  assert.equal(playbackLogLevel({ event: 'mpv_fallback' }), 'warn');
+  assert.equal(playbackLogLevel({ event: 'play_ok' }), 'info');
+  assert.equal(playbackLogLevel({ event: 'remux_frame' }), 'debug');
 });
 
 test('设置窗口读取旧日志时隐藏地址、账号字段和被截断的第一行', () => {

@@ -67,6 +67,44 @@ test('动态绑定、连续流、缓存完整性与并发预取',{timeout:15000}
   t.after(()=>{gw.stopServer();for(const s of [stub,old]){s.closeAllConnections();s.close();}});
   await gw.startServer({dataRoot:root});
   assert.equal(gw.BACKEND_URL,backend);
+  const liveHealth=await fetch(base+'/api/ext/live/health');
+  assert.equal(liveHealth.status,200);
+  assert.deepEqual(await liveHealth.json(),{health:{}});
+  const liveClear=await fetch(base+'/api/ext/live/clear',{method:'POST'});
+  assert.equal(liveClear.status,200);
+  assert.deepEqual(await liveClear.json(),{health:{}});
+  const liveReport=await fetch(base+'/api/ext/live/report');
+  assert.equal(liveReport.status,400);
+  assert.match((await liveReport.json()).error,/src/);
+  const parseList=await fetch(base+'/api/ext/parse/list');
+  assert.equal(parseList.status,200);
+  const emptyParses=await parseList.json();
+  assert.deepEqual(emptyParses.parses,[]);
+  assert.match(emptyParses.sampleTarget,/^https:\/\//);
+  const parseAdd=await fetch(base+'/api/ext/parse/add',{
+    method:'POST',
+    headers:{'content-type':'application/json'},
+    body:JSON.stringify({name:'自定义测试',type:1,url:'https://example.invalid/jx?url=',flags:['测试线路']})
+  });
+  assert.equal(parseAdd.status,200);
+  const added=await parseAdd.json();
+  assert.equal(added.parses.some(item=>item.origin==='custom'&&item.flags[0]==='测试线路'),true);
+  const parseRemove=await fetch(base+'/api/ext/parse/remove',{
+    method:'POST',
+    headers:{'content-type':'application/json'},
+    body:JSON.stringify({url:'https://example.invalid/jx?url='})
+  });
+  assert.equal(parseRemove.status,200);
+  assert.deepEqual((await parseRemove.json()).parses,[]);
+  const parseDirect=await fetch(base+'/api/ext/parse/resolve',{
+    method:'POST',
+    headers:{'content-type':'application/json'},
+    body:JSON.stringify({url:'https://example.test/direct.mp4'})
+  });
+  assert.equal(parseDirect.status,200);
+  const direct=await parseDirect.json();
+  assert.equal(direct.ok,true);
+  assert.equal(direct.direct,true);
   for (const route of ['/danmu/auto', '/danmusearch/api/search', '/danmuput', '/js/player/danmu.js']) {
     const retired = await fetch(base + route);
     assert.equal(retired.status, 404, route);

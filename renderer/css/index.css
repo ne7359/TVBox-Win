@@ -363,6 +363,17 @@ body.no-lift .vcard:hover .poster img { transform: none; }
 .source-choice { display:flex; align-items:center; gap:12px; justify-content:space-between; width:100%; padding:13px 6px; color:var(--text-1); border-bottom:1px solid var(--line); background:none; text-align:left; }
 button.source-choice:hover {background:var(--bg-3)}
 .source-choice select {background:var(--bg-4);padding:6px;color:inherit;border-radius:6px}
+.live-health-dialog {width:min(760px,94vw)}
+.live-health-summary {font-size:12px}
+.live-health-toolbar {display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0 0 10px}
+.live-health-toolbar label {display:flex;align-items:center;gap:6px;margin-left:auto;color:var(--text-2);font-size:12px;cursor:pointer}
+.live-health-list {max-height:56vh;overflow:auto;padding-right:4px}
+.live-health-group-title {margin:12px 0 4px;color:var(--text-3);font-size:12px}
+.live-health-row {padding:10px 4px;border-bottom:1px solid var(--line)}
+.live-health-head {display:flex;align-items:center;justify-content:space-between;gap:10px}
+.live-health-line {display:flex;align-items:center;gap:8px;min-width:0;padding:6px 2px 0;color:var(--text-2);font-size:12px}
+.live-health-line .source {min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text-1)}
+.live-health-line .detail {margin-left:auto;text-align:right;word-break:break-word}
 .vcard:focus-visible {outline:2px solid var(--accent);outline-offset:4px}
 #favHost input[type=checkbox] {position:absolute; left:10px; top:10px; z-index:5; width:20px;height:20px;accent-color:var(--accent)}
 #favTools {margin:0 0 14px}

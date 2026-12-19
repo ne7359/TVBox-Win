@@ -9,6 +9,7 @@ const SHARE_PROVIDERS = [
   { id: 'quark', name: '夸克网盘', re: /https?:\/\/pan\.quark\.cn\/s\/[A-Za-z0-9_-]+/i, codeStyle: null },
   { id: 'uc', name: 'UC网盘', re: /https?:\/\/drive\.uc\.cn\/s\/[A-Za-z0-9_-]+/i, codeStyle: null },
   { id: 'baidu', name: '百度网盘', re: /https?:\/\/pan\.baidu\.com\/s\/[A-Za-z0-9_-]+/i, codeStyle: 'query' },
+  { id: 'ali', name: '阿里云盘', re: /^https?:\/\/(?:www\.)?(?:alipan|aliyundrive)\.com\/s\/[\w-]+/i, codeStyle: 'query' },
   { id: 'pan115', name: '115网盘', re: /https?:\/\/(?:www\.)?(?:(?:115|anxia)\.com|115cdn\.com)\/s\/[A-Za-z0-9_-]+/i, codeStyle: 'hash' },
   { id: 'pan123', name: '123网盘', re: /https?:\/\/(?:www\.)?(?:123(?:684|865|912|592|pan)\.(?:com|cn)|[A-Za-z0-9]+\.share\.[A-Za-z0-9.-]+)\/(?:s|123pan)\/[\w-]+/i, codeStyle: 'query' },
   { id: 'pan189', name: '天翼云盘', re: /https?:\/\/(?:cloud\.189\.cn|content\.21cn\.com)\/[^\s<>"'[\]()（）【】、。，；：！？]+/i, codeStyle: 'query' },
@@ -51,7 +52,7 @@ function extractShareInfo(text) {
 
 function extractShareCode(text, url) {
   // 链接自身已带提取码参数时直接取用；否则从文本里找
-  const inUrl = url.match(/[?&#](?:pwd|password|passcode|receive_code|accessCode)=([A-Za-z0-9]{4,8})/i);
+  const inUrl = url.match(/[?&#](?:pwd|share_pwd|password|passcode|receive_code|accessCode)=([A-Za-z0-9]{4,8})/i);
   if (inUrl) return inUrl[1];
   const m = text.match(SHARE_CODE_RE);
   return m ? m[1] : '';
@@ -60,7 +61,7 @@ function extractShareCode(text, url) {
 /** 按后端各网盘解析器接受的格式，把提取码拼进链接 */
 function appendShareCode(provider, url, code) {
   if (!code || !provider.codeStyle) return url;
-  if (/([?&#])(?:pwd|password|passcode|receive_code|accessCode)=/i.test(url)) return url;   // 已带
+  if (/([?&#])(?:pwd|share_pwd|password|passcode|receive_code|accessCode)=/i.test(url)) return url;   // 已带
   const sep = provider.codeStyle === 'hash' ? '#'
     : (url.includes('?') ? '&' : '?');
   return `${url}${sep}pwd=${code}`;

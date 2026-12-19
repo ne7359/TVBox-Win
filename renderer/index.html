@@ -88,6 +88,7 @@
       <button class="icon-btn" id="btnSharePlay" title="分享链接直接播放（粘贴网盘分享/视频直链）">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
       </button>
+      <button class="btn sm hidden" id="liveHealth">直播体检</button>
       <button class="btn sm" id="stationHealth">站点健康</button>
       <button class="icon-btn" id="btnRefresh" title="刷新当前页">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
@@ -194,9 +195,9 @@
         placeholder="粘贴分享内容，自动提取链接与提取码。&#10;例如：夸克网盘 https://pan.quark.cn/s/xxxx 提取码：ab12"></textarea>
       <div class="share-preview" id="sharePlayPreview"></div>
       <div class="tip-line muted">
-        支持：夸克 / UC / 百度 / 115 / 天翼 / 移动云盘 / 123 / 迅雷 / 光鸭 分享链接，以及
+        支持：夸克 / UC / 百度 / 阿里云盘 / 115 / 天翼 / 移动云盘 / 123 / 迅雷 / 光鸭 分享链接，以及
         <code>.mp4 / .m3u8 / .mkv</code> 等视频直链。<br>
-        网盘分享需先在 <b>设置中心 → 网盘账号</b> 登录对应网盘；播放时会自动保存记录，可续播。
+        需要登录时，请前往 <b>设置中心 → 网盘账号</b>。阿里云盘未配置账号时仅支持试看。
       </div>
       <div class="row" style="margin-top:14px">
         <button class="btn primary" id="btnSharePlayGo" disabled>播放</button>

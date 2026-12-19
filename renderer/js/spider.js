@@ -20,6 +20,7 @@ export function safeFetchJson(url, postData, timeoutMs = 60000, signal = null) {
       const text = await r.text();
       if (!text && r.ok && (r.status === 204 || url.split('?')[0].endsWith('/init'))) return {};
       let data;
+      if (r.status === 401) throw Object.assign(new Error('站点要求登录'), { status: 401 });
       try { data = JSON.parse(text); } catch { throw new Error(r.ok ? '站点返回数据不完整或格式错误' : '请求失败 HTTP ' + r.status); }
       if (!r.ok || data == null) throw new Error(data?.error || data?.message || '请求失败 HTTP ' + r.status);
       return data;
@@ -47,7 +48,9 @@ export async function spiderCall(site, action, body, extSrc, timeoutMs = 60000, 
  * 解析 vod_play_from / vod_play_url → [{name, eps:[{name,id}]}]
  */
 export function parseLines(vod) {
-  const froms = String(vod.vod_play_from || '').split('$$$').map(s => s.trim()).filter(Boolean);
+  // 保持线路名与播放地址组按下标对齐：部分源会给出“线路A$$$$$$$$$$$$”这种
+  // 只有首组有名字的写法，过滤空项会让后续线路名整体错位。
+  const froms = String(vod.vod_play_from || '').split('$$$').map(s => s.trim());
   const groups = String(vod.vod_play_url || '').split('$$$');
   const lines = [];
   const n = Math.max(froms.length, groups.length);
@@ -58,7 +61,7 @@ export function parseLines(vod) {
       const segTrim = seg.trim();
       if (!segTrim) continue;
       const dollar = segTrim.indexOf('$');
-      if (dollar > 0) {
+      if (dollar >= 0) {
         eps.push({ name: segTrim.slice(0, dollar).trim() || `第${eps.length + 1}集`, id: segTrim.slice(dollar + 1).trim() });
       } else {
         eps.push({ name: `第${eps.length + 1}集`, id: segTrim });
@@ -71,7 +74,7 @@ export function parseLines(vod) {
 
 /**
  * 网盘分享链接识别（集 id 为 base64 JSON {providerId, shareId, ...}）
- * 返回 {provider:'quark'|'uc'|'baidu', url} 或 null
+ * 返回 {provider:'quark'|'uc'|'baidu'|'ali', url} 或 null
  */
 export function decodePanShare(epId) {
   try {
@@ -82,6 +85,7 @@ export function decodePanShare(epId) {
     if (p === 'quark') return { provider: 'quark', url: `https://pan.quark.cn/s/${shareId}` };
     if (p === 'uc') return { provider: 'uc', url: `https://drive.uc.cn/s/${shareId}` };
     if (p === 'baidu') return { provider: 'baidu', url: `https://pan.baidu.com/s/${shareId}` };
+    if (p === 'ali') return { provider: 'ali', url: `https://www.alipan.com/s/${shareId}` };
     return null;
   } catch (e) { return null; }
 }
@@ -134,5 +138,5 @@ export function posterUrl(raw) {
 }
 
 export function isHlsUrl(url, format) {
-  return url.includes('.m3u8') || /mpegurl/i.test(format || '');
+  return /\.m3u8/i.test(url) || /mpegurl|^(hls|m3u8)$/i.test(format || '');
 }

@@ -14,7 +14,9 @@ const K = {
   APPEARANCE: 'tvboxw_appearance',
   SRC_CACHE: 'tvboxw_src_cache',         // url → {sites,lives,stats,warnings,updatedAt}
   LOCAL_CONFIGS: 'tvboxw_local_configs',  // local://<中文名>.json → 配置对象（本地文件导入）
-  SKIP: 'tvboxw_skip'  // 按影片记忆的片头/片尾秒数
+  SKIP: 'tvboxw_skip',  // 按影片记忆的片头/片尾秒数
+  PARSES: 'tvboxw_parse_interfaces',
+  SRC_CACHE: 'tvboxw_src_cache'          // url → {sites,lives,stats,warnings,updatedAt}
 };
 
 const native = window.tvboxNative?.profile;
@@ -365,7 +367,9 @@ const DEFAULT_SETTINGS = {
   sourceAutoUpdateHours: 12,  // 源配置自动更新间隔（0=关闭）
   playerUiHideSeconds: 2.8,   // 播放窗口控制条自动隐藏时长（秒，0=永不隐藏）
   playerOsdSeconds: 1.4,      // 播放窗口顶部提示（OSD）显示时长（秒）
-  playerUiShow: {}            // 播放窗口各功能按钮显隐 {key:false=隐藏}，缺省显示
+  playerUiShow: {},            // 播放窗口各功能按钮显隐 {key:false=隐藏}，缺省显示
+  logEnabled: true,           // 是否写入运行/播放日志
+  logLevel: 'info'            // error | warn | info | debug
 };
 export function getSettings() {
   // QTM：全局片头/片尾秒数保留作兜底，按作品设置（tvboxw_skip）优先。

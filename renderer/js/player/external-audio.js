@@ -48,9 +48,9 @@ export function createExternalAudio({ video, S, currentRawUrl, log = () => {}, n
         if (signal.aborted) return;
       }
       if (ExtAudio.ctx.state === 'suspended') {
-        notify('已启用本地音频解码，点击一次画面即可听到声音', '', 6000);
+        notify('已启用本地音频解码，点击一次画面即可听到声音', 'warn', 6000);
       } else {
-        notify('已启用本地音频解码', '', 3200);
+        notify('已启用本地音频解码', 'warn', 3200);
       }
       if (!ExtAudio.gain) { ExtAudio.gain = ExtAudio.ctx.createGain(); ExtAudio.gain.connect(ExtAudio.ctx.destination); }
       ExtAudio.gain.gain.value = video.muted ? 0 : video.volume;
@@ -74,7 +74,7 @@ export function createExternalAudio({ video, S, currentRawUrl, log = () => {}, n
           const j = await r.json().catch(() => ({}));
           if (!current()) return;
           log({ event: 'audio_stop', kind: 'http', httpStatus: r.status });
-          notify(`本地音频解码不可用：${j.error || 'HTTP ' + r.status}`, '', 4000);
+          notify(`本地音频解码不可用：${j.error || 'HTTP ' + r.status}`, 'warn', 4000);
           ExtAudio.stop(); return;
         }
         const reader = r.body.getReader();

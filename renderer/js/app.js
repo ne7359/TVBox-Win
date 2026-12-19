@@ -12,9 +12,12 @@ import { initAppearancePanel } from './home/appearance-panel.js';
 import { initCards } from './home/cards.js';
 import { initLibrary } from './home/library.js';
 import { initSearch, invalidateBuiltinSites } from './home/search.js';
+import { alternateSite } from './home/alternate.js';
+import { showLiveHealth } from './home/live-health.js';
 import { launchPlayerWindow, resumeInfo } from './player-context.js';
 import './home/share.js';
 import { I } from './icons.js';
+import { logInfo, logWarn } from './logger.js';
 
 // ===================== 全局状态 =====================
 const state = {
@@ -27,10 +30,11 @@ const state = {
   tid: '', tidName: '',
   extend: {},
   page: 1, pagecount: 1,
+  seenIds: new Set(),
   loadingHome: false,
   view: 'home',
   searchCtl: null,
-  previewCtl: null,
+  homeHasContent: false,
   siteLoadGen: 0,
   srcLoadGen: 0
 };
@@ -186,10 +190,8 @@ function updateSourcePill() {
   }
 }
 
-// 切源、选站、手动进分类或刷新时，终止上一轮查找，避免它继续请求后面的分类。
+// 切源、选站、手动进分类或刷新时，废弃上一轮首页和分页请求。
 function beginSiteLoad() {
-  state.previewCtl?.abort();
-  state.previewCtl = null;
   return ++state.siteLoadGen;
 }
 
@@ -197,12 +199,15 @@ function clearCurrentSource() {
   beginSiteLoad();
   state.loadingHome = false;
   state.site = state.config = null;
+  state.homeHasContent = false;
   state.tid = state.tidName = '';
   state.classes = [];
   state.filters = {};
   state.extend = {};
   state.page = state.pagecount = 1;
+  state.seenIds = new Set();
   $('#infiniteSentinel').classList.add('hidden');
+  $('#liveHealth').classList.add('hidden');
   renderSiteMenu();
 }
 
@@ -219,24 +224,23 @@ function selectSource(idx, opts = {}) {
   clearCurrentSource();
   state.activeIdx = idx;
   store.setActiveSourceIdx(idx);
-  store.setActiveSiteKey('');
+  store.setActiveSiteKey(opts.siteKey || '');
   renderSourceMenu();
   if (state.view !== 'home') switchView('home');   // 切源后回到首页视图，让变化可见
   return loadActiveSource(opts);
 }
 
-/** 切换/加载源时的占位：立即清空上一个源的内容，给出可见的加载状态 */
-function showSourceLoadingUI(srcName) {
+/** 切换/加载源时的占位：立即清空上一个源的内容，只保留骨架屏。 */
+function showSourceLoadingUI() {
   spotlight.clear();
   $('#homeNotice').innerHTML = '';
   $('#homeGridHost').innerHTML = '';
   $('#categoryBar').innerHTML = '';
   $('#filterPanel').classList.add('hidden');
   content.scrollTop = 0;
-  $('#homeGridHost').append(skeletonGrid(12));
-  $('#homeNotice').append(el('div', { class: 'notice-card', 'data-kind': 'src-loading' },
-    el('div', { class: 'nc-title' }, `正在加载源「${srcName}」…`),
-    el('div', { class: 'nc-desc' }, '部分发布页源首次加载需要 5~30 秒，请稍候。')));
+  const grid = skeletonGrid(12);
+  grid.dataset.kind = 'src-loading';
+  $('#homeGridHost').append(grid);
 }
 
 /** 源加载失败的明确错误卡片（含重试），不再让旧内容悄悄留在屏幕上 */
@@ -366,6 +370,7 @@ async function loadActiveSource(opts = {}) {
     if (srcStale()) return false;
     applyConfig(sites, lives, stats, warnings, url, Date.now(), false);
     store.setSourceCache(url, { sites, lives, stats, warnings, updatedAt: Date.now() });
+    logInfo('Source', `已加载源「${src.name || '未命名'}」：${sites.length} 个站点`);
     // 记录更新时间到源条目（设置页/自动更新判定使用）
     if (store.markSourceUpdated(url)) state.sources = store.getSources();
     if (force) toast(`源已更新${stats && stats.total ? `（${stats.total} 站）` : ''}`, 'ok');
@@ -390,10 +395,11 @@ function applyConfig(list, lives, stats, warnings, sourceUrl, updatedAt, fromCac
   const { sites, site } = prepareSites(list, prevKey || store.getActiveSiteKey());
   state.config = { sites, lives, parses: [], stats, warnings, sourceUrl, updatedAt };
   updateSourcePill();
-  if (warnings && warnings.length && !fromCache) toast(warnings[0], '', 3200);
+  if (warnings && warnings.length && !fromCache) toast(warnings[0], 'warn', 3200);
   // 首次加载、站点变更或缓存中的锁定状态已变化时，重新加载首页。
   const lockChanged = (site?._ok === false) !== (state.site?._ok === false);
-  if (site && (!state.site || (site.key || site.name) !== prevKey || lockChanged)) {
+  const engineChanged = site?._engine !== state.site?._engine;
+  if (site && (!state.site || (site.key || site.name) !== prevKey || lockChanged || engineChanged)) {
     selectSite(site, { activate: false });
     return;
   }
@@ -442,7 +448,7 @@ function renderSiteMenu() {
       title: s._ok === false ? (s._reason || 'Windows 版暂不支持该站点') : s.name,
       onclick: () => {
         $('#siteDrop').classList.remove('open');
-        if (s._ok === false) return toast(s._reason || 'Windows 版暂不支持该站点', '', 4000);
+        if (s._ok === false) return toast(s._reason || 'Windows 版暂不支持该站点', 'warn', 4000);
         selectSite(s);
       }
     },
@@ -455,10 +461,16 @@ function renderSiteMenu() {
 function updateSitePill() {
   $('#siteLabel').textContent = state.site ? (state.site.name || state.site.key) : '站点';
   $('#siteBtn').disabled = !state.site;
+  $('#liveHealth').classList.toggle('hidden', !isLiveSite(state.site));
+}
+
+function isLiveSite(site = state.site) {
+  return !!site && (!!site._virtualLives || site._engine === 'live' || site.key === '__lives__');
 }
 
 function selectSite(site, { activate = true } = {}) {
   state.site = site;
+  state.homeHasContent = false;
   state.tid = ''; state.extend = {};
   state.classes = []; state.filters = {};
   store.setActiveSiteKey(site.key || site.name);
@@ -502,6 +514,10 @@ const { performSearch, searchInput, getBuiltinSites } = initSearch({ state, curr
 const { renderShelf, renderFavorites, renderHistory, updateBadges } = initLibrary({
   state, cards, currentSites, switchView, selectSource, getBuiltinSites, openPlayerForVod
 });
+$('#liveHealth').addEventListener('click', () => showLiveHealth({
+  sourceUrl: state.config?.sourceUrl,
+  group: state.tid || 'g0'
+}));
 
 // ===================== 播放窗口唤回 =====================
 // 有播放器窗口打开时，顶栏出现「显示播放窗口」按钮，一键置前（不用去任务栏找）。
@@ -555,43 +571,9 @@ function homeVideos(data) {
     : [];
 }
 
-// 按站点顺序逐个查第一页，同一分类只请求一次，不改动当前页、选中态或筛选条件。
-async function loadCategoryPreview(signal) {
-  const { site, classes, config } = state;
-  const categories = new Map();
-  for (const c of classes) {
-    if (!categories.has(c.type_id)) categories.set(c.type_id, c.type_name || c.type_id);
-  }
-  const host = $('#homeGridHost');
-  const status = el('div', { class: 'muted' });
-  host.replaceChildren(el('div', { class: 'detail-loading', role: 'status' },
-    el('div', { class: 'spinner' }), status));
-  let checked = 0, failed = 0;
-  for (const [tid, name] of categories) {
-    status.textContent = `正在查找推荐，加载「${name}」中（${++checked}/${categories.size}）…`;
-    try {
-      const data = await spiderCall(site, 'category', { tid, pg: 1, filter: true },
-        config.sourceUrl, 30000, signal);
-      if (signal.aborted) return;
-      if (data.error) { failed++; continue; }
-      const list = homeVideos(data);
-      if (list.length) return list;
-    } catch {
-      if (signal.aborted) return;
-      failed++;
-    }
-  }
-  const reason = failed === checked ? '所有分类都加载失败了，请检查网络或稍后重试。'
-    : failed ? `${failed} 个分类加载失败，其余分类没有返回影片。`
-    : `已查看全部 ${checked} 个分类，暂时没有影片。可稍后重试或切换站点。`;
-  host.replaceChildren(el('div', { class: 'notice-card' },
-    el('div', { class: 'nc-title' }, '暂时未能加载推荐'),
-    el('div', { class: 'nc-desc' }, reason),
-    el('button', { class: 'btn primary', onclick: () => loadSiteHome() }, '重试推荐')));
-}
-
 async function loadSiteHome(retried) {
   spotlight.clear();
+  state.homeHasContent = false;
   state.tid = ''; state.tidName = ''; state.extend = {}; state.page = state.pagecount = 1;
   const gen = beginSiteLoad();
   if (!state.site) return;
@@ -609,33 +591,33 @@ async function loadSiteHome(retried) {
       el('button', { class: 'btn primary', onclick: openAddSourceModal }, '添加源')));
     return;
   }
-  const loading = el('div', { class: 'muted', role: 'status', hidden: true },
-    `正在加载「${state.site.name || state.site.key}」的推荐…`);
-  $('#homeGridHost').append(loading, skeletonGrid(18));
-  const slow = setTimeout(() => { loading.hidden = false; }, 2500);
+  $('#homeGridHost').append(skeletonGrid(18));
   state.loadingHome = true;
   try {
-    spiderCall(state.site, 'init', {}, state.config.sourceUrl, 20000).catch(() => {});
+    // 部分站点在 init 里取 Cookie/域名（如工作量证明挑战），首页必须等它完成。
+    await spiderCall(state.site, 'init', {}, state.config.sourceUrl, 20000).catch(() => {});
     const data = await spiderCall(state.site, 'home', {}, state.config.sourceUrl, 45000);
     if (gen !== state.siteLoadGen) return;
     if (data.error) throw new Error(data.error);
-    // 丢弃空分类，保留有效的数字 ID（包括 0），使补载和手动点击使用相同的 tid。
+    // 丢弃空分类，保留有效的数字 ID（包括 0），使自动进入首分类和手动点击使用相同的 tid。
     state.classes = Array.isArray(data.class) ? data.class
       .filter(c => typeof c?.type_id === 'string' ? c.type_id.trim() : Number.isFinite(c?.type_id))
       .map(c => ({ ...c, type_id: String(c.type_id).trim() })) : [];
     state.filters = data.filters || {};
+    const list = homeVideos(data);
+    state.homeHasContent = list.length > 0;
+    // 源本身没有首页推荐时，不保留推荐入口，也不探测其他分类补内容。
+    if (!list.length && state.classes.length) {
+      const first = state.classes[0];
+      await loadCategory(first.type_id, first.type_name || first.type_id, {});
+      return;
+    }
     renderCategoryBar();
     renderFilterPanel();
     setViewTitle('');
-    let list = homeVideos(data);
-    if (!list.length && state.classes.length) {
-      state.previewCtl = new AbortController();
-      list = await loadCategoryPreview(state.previewCtl.signal);
-      if (gen !== state.siteLoadGen || !list) return;
-    }
     spotlight.load(list, state.site, state.config.sourceUrl);
     renderVideoCards(list, $('#homeGridHost'), true);
-    if (!list.length) renderEmpty($('#homeGridHost'), '该站点没有返回推荐或可浏览的分类，可尝试全网搜索或切换站点。');
+    if (!list.length) renderEmpty($('#homeGridHost'), '该站点首页暂无推荐内容');
   } catch (e) {
     if (gen !== state.siteLoadGen) return;
     const msg = e.name === 'AbortError' ? '站点请求超时' : e.message || String(e);
@@ -646,19 +628,17 @@ async function loadSiteHome(retried) {
     }
     // 源站上游超时/网络类错误 → 自动重试一次（drpy 源首次冷连接常见）
     if (!retried && /超时|timeout|network|ENOTFOUND|ECONN|EAI_AGAIN|fetch failed|socket hang up/i.test(msg)) {
+      logInfo('Spider', `「${state.site.name || state.site.key}」首次连接超时，自动重试`);
       const host = $('#homeGridHost');
       host.innerHTML = '';
       host.append(el('div', { class: 'detail-loading' },
-        el('div', { class: 'spinner' }),
-        el('div', { class: 'muted' }, `首次连接 ${state.site.name || state.site.key} 超时，正在自动重试…`)));
+        el('div', { class: 'spinner' })));
       setTimeout(() => { if (gen === state.siteLoadGen) loadSiteHome(true); }, 1500);
       return;
     }
     renderSiteError(msg);
   } finally {
-    clearTimeout(slow);
     if (gen === state.siteLoadGen) {
-      state.previewCtl = null;
       state.loadingHome = false;
     }
   }
@@ -689,10 +669,12 @@ function renderEngineBootingCard(gen) {
 function renderCategoryBar() {
   const bar = $('#categoryBar');
   bar.innerHTML = '';
-  bar.append(el('button', {
-    class: `chip ${!state.tid ? 'active' : ''}`,
-    onclick: () => loadSiteHome()
-  }, '推荐首页'));
+  if (state.homeHasContent) {
+    bar.append(el('button', {
+      class: `chip ${!state.tid ? 'active' : ''}`,
+      onclick: () => loadSiteHome()
+    }, '推荐首页'));
+  }
   for (const c of state.classes) {
     bar.append(el('button', {
       class: `chip ${state.tid === c.type_id ? 'active' : ''}`,
@@ -757,6 +739,7 @@ async function loadCategory(tid, tidName, extend, append = false) {
   if (!append) spotlight.clear();
   const gen = beginSiteLoad();
   if (!state.site) return;
+  let loadedOk = false;
   state.loadingHome = true;
   state.tid = tid; state.tidName = tidName || '';
   state.extend = extend || {};
@@ -798,15 +781,51 @@ async function loadCategory(tid, tidName, extend, append = false) {
         el('span', { class: 'muted' }, '筛选条件暂未加载，已显示普通分类。'),
         el('button', { class: 'btn sm', onclick: retryCurrentPage }, '重新加载筛选')));
     }
-    state.pagecount = data.pagecount || 1;
+    const page = state.page;
+    const rawList = Array.isArray(data.list) ? data.list : [];
+    const cardKey = item => {
+      const id = item?.vod_id ?? item?.id;
+      return id !== undefined && id !== null && String(id) !== ''
+        ? String(id)
+        : `${item?.vod_name || ''}\u0000${item?.vod_pic || ''}`;
+    };
+    let list = rawList;
+    if (append) {
+      // 有些源忽略 pg、重复返回第一页，或最后一页之后仍返回旧数据。
+      // 只追加本分类从未出现过的条目，没有新条目就视为已经到底。
+      const fresh = [];
+      for (const item of rawList) {
+        if (typeof item?.vod_name !== 'string' || !item.vod_name.trim()) continue;
+        const key = cardKey(item);
+        if (state.seenIds.has(key)) continue;
+        state.seenIds.add(key);
+        fresh.push(item);
+      }
+      list = fresh;
+    } else {
+      state.seenIds = new Set();
+      list = rawList.filter(item => typeof item?.vod_name === 'string' && item.vod_name.trim());
+      for (const item of list) state.seenIds.add(cardKey(item));
+    }
+    // drpy 规则源与部分接口不返回总页数，只按页返回一批数据；拿不到
+    // pagecount 时按“还有下一页”乐观续页，直到空页或重复页为止。
+    const declared = Number(data.pagecount);
+    const total = Number(data.total), limit = Number(data.limit);
+    if (Number.isFinite(declared) && declared >= 1) state.pagecount = Math.max(page, Math.floor(declared));
+    else if (Number.isFinite(total) && total >= 0 && Number.isFinite(limit) && limit > 0) state.pagecount = Math.max(page, Math.ceil(total / limit));
+    else if (data.hasMore !== undefined) state.pagecount = data.hasMore ? page + 1 : page;
+    else if (data.more === true || data.has_more === true) state.pagecount = page + 1;
+    else state.pagecount = rawList.length ? page + 1 : page;
+    if (append && (!rawList.length || !list.length)) state.pagecount = page;
     if (!append) {
       $('#homeGridHost').innerHTML = '';
-      renderVideoCards(data.list || [], $('#homeGridHost'), true);
-      if (!(data.list || []).length) renderEmpty($('#homeGridHost'), '该分类下暂无内容');
+      renderVideoCards(list, $('#homeGridHost'), true);
+      if (!list.length) renderEmpty($('#homeGridHost'), '该分类下暂无内容');
     } else {
-      renderVideoCards(data.list || [], $('#homeGridHost'), false);
+      renderVideoCards(list, $('#homeGridHost'), false);
     }
     if (state.page >= state.pagecount) $('#infiniteSentinel').classList.add('hidden');
+    loadedOk = true;
   } catch (e) {
     if (gen !== state.siteLoadGen) return;
     if (!append) {
@@ -823,52 +842,99 @@ async function loadCategory(tid, tidName, extend, append = false) {
     if (gen === state.siteLoadGen) {
       state.loadingHome = false;
       $('#infiniteSentinel').classList.toggle('hidden', state.page >= state.pagecount);
+      if (loadedOk) scheduleMoreCheck();
     }
   }
 }
 
-// 无限滚动：IntersectionObserver 预加载（rootMargin 60% 提前量，滚动中持续触发），
-// 替代原「尾沿 debounce」——滚到底部不再出现「硬停-等加载-再滚」顿挫
-const sentinelIO = new IntersectionObserver((ents) => {
-  if (!ents.some(x => x.isIntersecting)) return;
+// 无限滚动：IntersectionObserver 负责提前量，滚动事件与加载完成后主动
+// 复检负责兜底。内容追加后 sentinel 可能仍在观察阈值内，此时 IO 不会再次
+// 触发（交叉状态没有变化），只靠 IO 会出现“加载更多”亮着却不再取下一页。
+let moreCheckFrame = 0;
+function scheduleMoreCheck() {
+  if (moreCheckFrame) return;
+  moreCheckFrame = requestAnimationFrame(() => {
+    moreCheckFrame = 0;
+    maybeLoadMore();
+  });
+}
+function maybeLoadMore() {
   if (state.view !== 'home' || !state.tid || state.loadingHome) return;
   if (state.page >= state.pagecount) return;
+  const sentinel = $('#infiniteSentinel');
+  if (!sentinel || sentinel.classList.contains('hidden')) return;
+  const rootRect = content.getBoundingClientRect();
+  if (!rootRect.height) return;
+  const near = sentinel.getBoundingClientRect().top <= rootRect.bottom + rootRect.height * 0.6;
+  if (!near) return;
   state.page++;
   loadCategory(state.tid, state.tidName, { ...state.extend }, true);
+}
+const sentinelIO = new IntersectionObserver((ents) => {
+  if (ents.some(x => x.isIntersecting)) scheduleMoreCheck();
 }, { root: content, rootMargin: '60% 0px' });
 sentinelIO.observe($('#infiniteSentinel'));
+content.addEventListener('scroll', scheduleMoreCheck, { passive: true });
 
 function renderSiteError(msg) {
+  logWarn('Spider', `「${state.site?.name || state.site?.key || '站点'}」加载失败：${msg || '未知错误'}`);
   $('#homeGridHost').innerHTML = '';
   const host = $('#homeNotice');
   host.innerHTML = '';
-  const transient = /socket hang up|ECONN|超时|time[\s-]?out|fetch failed|network/i.test(msg || '');
-  const hint = transient ? '连接超时或被中断，请先重试。' : '';
+  const cause = /ECONNRESET|socket hang up/i.test(msg) ? '读取列表时连接被中断（ECONNRESET）'
+    : /ENOTFOUND|EAI_AGAIN/i.test(msg) ? '无法解析站点地址'
+    : /ETIMEDOUT|time[\s-]?out/i.test(msg) ? '等待站点响应超时'
+    : msg || '未能读取影片列表';
+  const isPythonFallback = state.site._corpus && /\.py(?:[?#]|$)/i.test(state.site.api);
+  const hint = isPythonFallback
+    ? '订阅使用 Python 规则，Windows 版当前使用内置同名规则，站点地址可能已变更。'
+    : '请稍后重试，或切换其他站点。';
   host.append(el('div', { class: 'site-error' },
     el('div', { class: 'se-title' }, `「${state.site.name || state.site.key}」加载失败`),
-    el('div', { class: 'se-desc' }, `${msg || '未知错误'}。${hint}该站点可能暂时不可用，可尝试切换其他站点。`),
-    el('div', { class: 'row' },
-      el('button', { class: 'btn', onclick: retryCurrentPage }, '重试'),
+    el('div', { class: 'se-desc' }, cause.replace(/[。！]+$/, '') + '。', el('br'), hint),
+    el('div', { class: 'row wrap', style: { justifyContent:'center' } },
+      el('button', { class: 'btn primary', onclick: retryCurrentPage }, '重试'),
       el('button', { class: 'btn', onclick: () => selectSource(state.activeIdx, { force: true }) }, '刷新源'),
-      quickSiteBtn('dkewl', '切到独播'),
-      quickSiteBtn('guazi', '瓜子'),
-      quickSiteBtn('豆瓣', '豆瓣')
+      el('button', { class: 'btn', onclick: () => $('#siteBtn').click() }, '切换站点'),
+      alternateButton()
     )
   ));
+}
+function alternateButton() {
+  const site = state.site, gen = state.siteLoadGen;
+  const others = state.sources.filter((s,i) => i !== state.activeIdx && !isBuiltinSource(s.url) && s.url !== 'drpy-corpus://');
+  if (!others.length) return null;
+  const button = el('button', {class:'btn'}, '查找同名备用站');
+  function offer(src, sites) {
+    const match = alternateSite(site, sites || []);
+    if (!match) return false;
+    button.textContent = '切到「' + (src.name || '其他订阅') + ' · ' + (match.name || match.key) + '」';
+    button.disabled = false;
+    button.onclick = () => {
+      const index = state.sources.findIndex(s => s.url === src.url);
+      if (index >= 0 && gen === state.siteLoadGen) selectSource(index, {siteKey:match.key});
+    };
+    return true;
+  }
+  if (!others.some(src => offer(src, store.getSourceCache(src.url)?.sites))) {
+    button.onclick = async () => {
+      button.disabled = true;
+      button.textContent = '正在查找…';
+      for (const src of others) {
+        if (gen !== state.siteLoadGen || !button.isConnected) return;
+        try {
+          const result = await safeFetchJson('/api/ext/config_raw?url=' + encodeURIComponent(src.url), null, 12000);
+          if (offer(src, result.sites)) return;
+        } catch { /* 单个订阅失败不影响查找其他订阅 */ }
+      }
+      button.textContent = '未找到同名备用站';
+    };
+  }
+  return button;
 }
 function retryCurrentPage() {
   if (state.tid) return loadCategory(state.tid, state.tidName, state.extend);
   return loadSiteHome();
-}
-function quickSiteBtn(kw, label) {
-  return el('button', { class: 'btn sm', onclick: () => switchQuickSite(kw) }, label);
-}
-function switchQuickSite(kw) {
-  const s = currentSites().find(x =>
-    x._ok !== false && ((x.key || '').toLowerCase().includes(kw.toLowerCase()) ||
-                        (x.name || '').includes(kw)));
-  if (s) selectSite(s);
-  else toast(`当前源未找到「${kw}」站点`, 'err');
 }
 
 function renderEmpty(host, msg) {
@@ -910,7 +976,7 @@ function openPlayerForVod(item, siteOverride, resumeFrom = null, sourceUrl = sta
   launchPlayerWindow({
     mode: 'detail',
     vodId: item.vod_id,
-    live: !!site._virtualLives || site._engine === 'live' || siteKey === '__lives__',
+    live: isLiveSite(site),
     vod: { vod_id: item.vod_id, vod_name: item.vod_name || '', vod_pic: item.vod_pic || '' },
     siteKey, siteName, sourceId: sourceOf(site, sourceUrl), stationId: stationId(site, sourceUrl),
     initUrl: getSpiderApiUrl(site, 'init', sourceUrl),
@@ -1096,7 +1162,7 @@ setInterval(async () => {
   if (Date.now() - last < hours * 3600e3) return;
   autoUpdating = true;
   try {
-    toast('源配置已到自动更新时间，正在后台刷新…', '', 2200);
+    logInfo('Source', '源配置到达自动更新时间，开始后台刷新');
     await loadActiveSource({ force: true });
   } finally {
     autoUpdating = false;

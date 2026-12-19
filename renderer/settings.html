@@ -22,6 +22,7 @@
   <nav class="s-nav">
     <button class="s-tab active" data-tab="pan"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M7 18a4.5 4.5 0 0 1-.4-9A6 6 0 0 1 18.3 10 3.8 3.8 0 0 1 17.5 18z"/></svg>网盘账号</button>
     <button class="s-tab" data-tab="sites"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m12 3 9 5-9 5-9-5z"/><path d="m4.5 12.5 7.5 4.2 7.5-4.2"/></svg>站源与播放</button>
+    <button class="s-tab" data-tab="parses"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h4l2-3h8v5h2M4 17h4l2 3h8v-5h2"/><path d="m9 12 3-3 3 3-3 3z"/></svg>解析接口</button>
     <button class="s-tab" data-tab="app"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M9 21h6M12 17v4"/></svg>应用设置</button>
     <button class="s-tab" data-tab="controls"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7h4m6 0h8M3 17h8m6 0h4"/><circle cx="10" cy="7" r="3"/><circle cx="14" cy="17" r="3"/></svg>播放控制</button>
     <button class="s-tab" data-tab="downloads"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg>下载管理</button>
@@ -75,6 +76,39 @@
       </div>
     </section>
 
+    <!-- ============ 解析接口 ============ -->
+    <section class="s-page" id="tab-parses">
+      <div class="card">
+        <div class="card-head">
+          <h3>解析接口</h3>
+          <span class="muted" id="parseCount"></span>
+          <div class="grow"></div>
+          <button class="btn sm" id="btnParseRefresh">刷新</button>
+          <button class="btn sm danger" id="btnParseReset">重置战绩</button>
+        </div>
+        <div class="muted tip">播放页无法直接提取媒体地址时，会按线路标签、接口类型和历史战绩依次尝试。订阅接口只读，自定义接口保存在本机迁移备份中。</div>
+        <div class="setting-row">
+          <span>测试目标</span>
+          <input class="input grow" id="parseTestTarget" aria-label="解析测试目标地址" placeholder="填写播放页地址">
+        </div>
+        <div class="parse-list" id="parseList"></div>
+      </div>
+      <div class="card">
+        <div class="card-head"><h3>添加自定义解析</h3><span class="muted" id="parseCustomCount"></span></div>
+        <div class="parse-add-grid">
+          <input class="input" id="parseName" maxlength="80" placeholder="名称（选填）">
+          <input class="input" id="parseUrl" aria-label="解析接口地址" placeholder="https://example.com/jx?url=">
+          <select class="input" id="parseType" aria-label="解析接口类型">
+            <option value="1">HTTP 解析</option>
+            <option value="2">HTTP 兼容</option>
+          </select>
+          <input class="input" id="parseFlags" placeholder="线路标签，逗号分隔（选填）">
+          <button class="btn primary" id="btnParseAdd">添加</button>
+        </div>
+        <div class="muted tip parse-add-tip">接口地址可使用 <code>{url}</code> 占位符，或以 <code>?url=</code> 结尾，否则会自动追加编码后的目标地址。线路标签留空表示通配解析。</div>
+      </div>
+    </section>
+
     <!-- ============ 应用设置 ============ -->
     <section class="s-page" id="tab-app">
       <div class="card">
@@ -120,6 +154,24 @@
         <div class="setting-row"><span>自动连播下一集</span><div class="grow"></div><div class="switch" id="swAutoNext"></div></div>
         <div class="setting-row"><span>暂停时后台预缓冲<em class="muted" style="font-style:normal;font-size:12px">（暂停期间继续向前缓存，续播/拖动更快出画；进度条浅青色段为预取前沿）</em></span><div class="grow"></div><div class="switch" id="swPausePrebuffer"></div></div>
         <div class="setting-row"><span>预缓冲时长</span><div class="grow"></div><select class="input" id="selPrebufferMin" style="width:110px"><option value="1">1 分钟</option><option value="3">3 分钟</option><option value="5">5 分钟</option><option value="10">10 分钟</option></select></div>
+      </div>
+      <div class="card">
+        <div class="card-head"><h3>运行日志</h3></div>
+        <div class="setting-row">
+          <span>写入日志文件<em class="muted" style="font-style:normal;font-size:12px">（正常流程只记日志，界面仅提示需要处理的异常）</em></span>
+          <div class="grow"></div>
+          <div class="switch" id="swLogEnabled"></div>
+        </div>
+        <div class="setting-row">
+          <span>日志等级</span><div class="grow"></div>
+          <select class="input" id="selLogLevel" style="width:190px">
+            <option value="error">仅错误</option>
+            <option value="warn">错误与警告</option>
+            <option value="info">运行信息（推荐）</option>
+            <option value="debug">调试详情</option>
+          </select>
+        </div>
+        <div class="muted tip">日志保存在数据目录的 logs 文件夹，包括 main.log、backend.log 和 play-debug.log，自动轮转并隐藏地址与凭据。</div>
       </div>
       <div class="card">
         <div class="card-head"><h3>服务状态</h3><div class="grow"></div><button class="btn sm" id="btnRefreshStatus">刷新</button></div>

@@ -94,8 +94,17 @@ const stub=http.createServer(async(req,res)=>{
     out={code:0,data:configuredSites};
   }
   if (url==='/health') out={ok:true};
+  if (url === '/website/api/login/start') {
+    assert.equal(JSON.parse(Buffer.concat(body).toString()).provider, 'ali');
+    out = { code: 0, taskId: 'ali-task', qrImage: '/assets/icon-192.png' };
+  }
+  if (url === '/website/api/login/poll') {
+    assert.deepEqual(JSON.parse(Buffer.concat(body).toString()), { provider: 'ali', taskId: 'ali-task' });
+    out = phases.aliScanned ? { code: 0, status: 'success' } : { code: 0, status: 'scanned', msg: '已扫码，请在手机上确认登录' };
+    phases.aliScanned = true;
+  }
   if (url.endsWith('/home')) out={class:[{type_id:'1',type_name:'内地'}],list:[{vod_id:'1',vod_name:'Demo',vod_pic:'/assets/icon-192.png'},{vod_id:'2',vod_name:'Other',vod_pic:'/assets/icon-256.png'}]};
-  // 内置站点返回无效卡片且首分类 ID 为数字 0。映射站点和 CMS 只有分类。
+  // 内置站点返回无效卡片且首分类 ID 为数字 0。映射站点和 CMS 没有首页推荐。
   if (url === '/spider/b/home') out={class:[{type_id:0,type_name:'全部'}],list:[null,{vod_id:1,vod_name:''}]};
   if (url === '/spider/douban/home') out={class:[{type_id:'10',type_name:'内地'},{type_id:'1',type_name:'电影'}]};
   if (url.endsWith('/category')) {
@@ -126,6 +135,12 @@ const stub=http.createServer(async(req,res)=>{
     phases.detailDone = Date.now();
     out = { list: [{ vod_id: 'v', vod_name: 'Demo', vod_play_from: 'other$$$百度原画', vod_play_url: '第2集$ep4#第1集$ep3$$$01$ep1#02$ep2' }] };
     if (id === 'unavailable') out = { error: '该分享中没有可播放的视频，请选择其他资源', shareUrl: 'https://example.test/invalid' };
+    if (id === 'login-required') {
+      phases.loginDetails = (phases.loginDetails || 0) + 1;
+      if (!phases.loginComplete) out = { list: [{
+        vod_name:'测试影片', loginRequired:true, loginProvider:'woniu4k', loginRejected:false
+      }] };
+    }
     if (phases.subtitleCase) {
       out.list[0].vod_play_from = '百度原画';
       out.list[0].vod_play_url = [4, 5, 6, 7].map(i => '[558.6MB]0' + i + ' 4K.mp4【合集/1-100】$episode' + i).join('#');
@@ -266,9 +281,13 @@ app.whenReady().then(async()=>{
   } finally { killStateWorkers(mock); }
   console.log('PASS source library / Worker module path');
   const main=windowForTest();
-  const checkHomePreview = async title => {
+  const checkHomePreview = async (title, active) => {
     await until(main, "homeGridHost.querySelector('.vname')?.textContent===" + JSON.stringify(title));
-    assert(await run(main, "categoryBar.querySelector('.active').textContent==='推荐首页' && infiniteSentinel.classList.contains('hidden')"));
+    const hasRecommend = active === '推荐首页';
+    const sentinelHidden = hasRecommend ? "infiniteSentinel.classList.contains('hidden')" : 'true';
+    assert(await run(main, `categoryBar.querySelector('.active')?.textContent===${JSON.stringify(active)} && ` +
+      `([...categoryBar.children].some(x=>x.textContent==='推荐首页') === ${hasRecommend}) && ` +
+      sentinelHidden));
   };
   // 升级场景下遗留的开关不能再启动旧服务。
   profile({ op: 'put', key: 'tvboxw_settings', revision: 0, value: { danmuDefaultOn: true, playerEngine:'browser', muted:true } });
@@ -284,7 +303,15 @@ app.whenReady().then(async()=>{
   assert.equal(migrated.presets.ocean.gap,15);
   await run(main,`localStorage.setItem("tvbox_user_sources",JSON.stringify([{name:"Node",url:"builtin://node"}]));localStorage.setItem('tvbox_active_source_idx','0')`);
   await main.loadURL(base+'/?boot=1');
-  await until(main,"document.querySelector('#homeGridHost .vcard .vname')?.textContent==='Demo'");
+  await checkHomePreview('Demo', '推荐首页');
+  await run(main, `btnSharePlay.click();
+    sharePlayInput.value = '分享视频 https://www.aliyundrive.com/s/Example/folder/season?from=app 提取码：aB12';
+    sharePlayInput.dispatchEvent(new Event('input'))`);
+  await until(main, "!btnSharePlayGo.disabled && sharePlayPreview.querySelector('.sp-provider')?.textContent==='阿里云盘'");
+  assert.equal(await run(main, "sharePlayPreview.querySelector('.sp-url').textContent"),
+    'https://www.aliyundrive.com/s/Example/folder/season?from=app&pwd=aB12');
+  await run(main, "btnSharePlayCancel.click(); sharePlayInput.value=''");
+  console.log('PASS AliPan share dialog / folder / extraction code');
   const initBefore = phases.initCount;
   await run(main, `(() => {
     const real = Date.now;
@@ -336,7 +363,23 @@ app.whenReady().then(async()=>{
   assert.equal(await run(settings,"document.querySelector('#opt-onlineChinese').value"), 'true');
   await run(settings,`var box=document.querySelector('#opt-seekStep');box.value='15';box.dispatchEvent(new Event('change'))`);
   assert.equal(profile({op:'get',key:'tvboxw_settings'}).value.seekStep,15);
+  await run(settings,`var logLevel=document.querySelector('#selLogLevel');logLevel.value='debug';logLevel.dispatchEvent(new Event('change'))`);
+  assert.equal(profile({op:'get',key:'tvboxw_settings'}).value.logLevel,'debug');
+  await run(settings,"document.querySelector('#swLogEnabled').click()");
+  assert.equal(profile({op:'get',key:'tvboxw_settings'}).value.logEnabled,false);
+  await run(settings,"document.querySelector('#swLogEnabled').click()");
+  assert.equal(profile({op:'get',key:'tvboxw_settings'}).value.logEnabled,true);
   assert.equal(await run(settings,"document.querySelector('#autoUpdateRow').classList.contains('hidden')"),true);
+  await run(settings, "window.__gotoTab('pan/ali')");
+  await until(settings, "provOverlay.classList.contains('open') && provTitle.textContent.includes('阿里云盘')");
+  await run(settings, "provBody.querySelector('button').click()");
+  await until(settings, "!!qrBox.querySelector('img')");
+  assert.equal(await run(settings, "!!qrBox.querySelector('button')"), false);
+  await until(settings, "qrBox.textContent.includes('已扫码')");
+  await until(settings, "qrBox.textContent.includes('登录成功')");
+  assert.equal(await run(settings, "provBody.querySelector('input').value"), '');
+  await run(settings, "btnProvClose.click()");
+  console.log('PASS AliPan auto QR polling / phone confirmation / saved account');
   // 不启动系统浏览器或改写测试机剪贴板，检查实际发出的链接和复制内容。
   const repository = 'https://github.com/ne7359/TVBox-Win';
   const external = [];
@@ -390,12 +433,14 @@ app.whenReady().then(async()=>{
   })()`));
   await until(settings, "!btnSitesSave.disabled && sitesCount.textContent.includes('未保存')");
   await until(main, "siteLabel.textContent==='b' && siteMenu.children.length===1");
-  await checkHomePreview('b-0-1');
+  await checkHomePreview('b-0-1', '全部');
   assert.equal(phases.recommendedCategoryCalls,0,'已有首页推荐的站点不应请求分类');
   assert.equal(siteWrites,1);
   await run(settings, "btnSitesReset.click()");
   await until(settings, "!btnSitesReset.disabled && !sitesCount.textContent.includes('未保存')");
   await until(main, "siteMenu.children.length===2");
+  await run(main, 'siteMenu.children[0].click()');
+  await until(main, "homeGridHost.querySelector('.vname')?.textContent==='Demo'");
   await run(settings, "__gotoTab('app')");
   console.log('PASS site drafts / save lock / newer edits / live builtin updates');
   await run(settings,"document.querySelector('#appSrcName').value='临时站点';document.querySelector('#appSrcUrl').value='drpy-corpus://';document.querySelector('#btnAppSrcAdd').click()");
@@ -418,7 +463,7 @@ app.whenReady().then(async()=>{
   await run(settings, "srcListHost.lastChild.querySelector('button').click()");
   await until(main, "!!window.finishSource && siteBtn.disabled");
   await run(main, "finishHome(); new Promise(resolve=>setTimeout(resolve,0))");
-  assert(await run(main, "!homeGridHost.querySelector('.vname') && !!homeNotice.querySelector('[data-kind=src-loading]')"));
+  assert(await run(main, "!homeGridHost.querySelector('.vname') && !!homeGridHost.querySelector('[data-kind=src-loading]')"));
   await run(main, "finishSource()");
   await run(settings,"window.confirm=()=>true;document.querySelectorAll('#srcListHost .danger')[1].click()");
   await until(main,"!document.querySelector('#sourceMenu').textContent.includes('临时站点')");
@@ -432,7 +477,7 @@ app.whenReady().then(async()=>{
   assert(profile({op:'put',key:'tvbox_active_source_idx',value:1,revision:profile({op:'get',key:'tvbox_active_source_idx'}).revision}).ok);
   await main.loadURL(base + '/?warehouse=1');
   await until(main, "document.querySelector('#sourceLabel').textContent==='第一仓' && document.querySelector('#siteLabel').textContent==='示例站'");
-  await checkHomePreview('CMS-8-1');
+  await checkHomePreview('CMS-8-1', '电影');
   const menuNames = "[...siteMenu.querySelectorAll('.di-name')].map(el=>el.textContent)";
   const expectedMenu = ['✓ 示例站','✓ 已适配站','✓ 仅分类站','🔒 安卓专用甲','🔒 安卓专用乙'];
   assert.deepEqual(await run(main, menuNames), expectedMenu);
@@ -447,13 +492,35 @@ app.whenReady().then(async()=>{
   await run(main, 'siteMenu.children[1].click()');
   await main.loadURL(base + '/?savedSite=1');
   await until(main, "siteLabel.textContent==='已适配站'");
-  await checkHomePreview('douban-10-1');
+  await checkHomePreview('douban-10-1', '内地');
   console.log('PASS first category previews for native Node / CMS / mapped Android sites');
   console.log('PASS unsupported Android sites last / cached startup / adapted site selection');
-  await run(main, 'siteMenu.children[2].click()');
-  await until(main, "homeGridHost.querySelector('.vname')?.textContent==='剧集1'");
-  assert(await run(main, "categoryBar.querySelector('.active').textContent==='推荐首页' && !homeGridHost.querySelector('.empty')"));
-  await run(main, "categoryBar.children[2].click()");
+  // 没有首页推荐的源直接进入首个分类；首分类为空时停留在该分类，不再探测其他分类。
+  await run(main, `(() => {
+    const fetchPage = window.fetch;
+    window.previewCalls = [];
+    window.restorePreview = () => { window.fetch = fetchPage; };
+    window.fetch = (url,opts) => {
+      if (!url.includes('/emptyHome/category')) return fetchPage(url,opts);
+      const {tid} = JSON.parse(opts.body);
+      previewCalls.push(tid);
+      if (tid === 'tv') return Promise.resolve(Response.json(previewCalls.length===1 ? {error:'站点拒绝了列表请求（HTTP 403）'} : {list:[]}));
+      return fetchPage(url,opts);
+    };
+    siteMenu.children[2].click();
+  })()`);
+  await until(main, "homeNotice.querySelector('.site-error')?.textContent.includes('403')");
+  assert(await run(main, "!homeGridHost.querySelector('.empty')"));
+  await run(main, "Array.from(homeNotice.querySelectorAll('button')).find(b=>b.textContent==='切换站点').click()");
+  assert(await run(main, "siteDrop.classList.contains('open')"));
+  await run(main, "siteBtn.click();homeNotice.querySelector('.site-error button').click()");
+  await until(main, "homeGridHost.querySelector('.empty')?.textContent.includes('该分类下暂无内容')");
+  assert.deepEqual(await run(main, 'previewCalls'), ['tv','tv']);
+  assert(await run(main, "!homeNotice.querySelector('.site-error')"));
+  console.log('PASS category access error / site picker / retry same category / genuine empty list');
+  assert(await run(main, "![...categoryBar.children].some(x=>x.textContent==='推荐首页') && categoryBar.querySelector('.active')?.textContent==='电视剧'"));
+  assert(await run(main, "!homeGridHost.textContent.includes('重试推荐') && !homeGridHost.querySelector('.vname')"));
+  await run(main, "restorePreview();categoryBar.children[1].click()");
   await until(main, "homeGridHost.querySelector('.vname')?.textContent==='影片1'");
   assert(await run(main, "categoryBar.querySelector('.active').textContent==='电影'"));
   const yearRow = "filterPanel.querySelector('[data-key=year]')";
@@ -470,60 +537,48 @@ app.whenReady().then(async()=>{
   await until(main, "homeGridHost.querySelector('.vname')?.textContent==='影片1jp'");
   assert(await run(main, japan + ".ariaPressed==='true'"));
   console.log('PASS category filters / expansion / combination / reset one filter');
-  // 依次跳过无效卡片、接口报错、网络失败。在综艺找到影片后不应再请求纪录片。
+  console.log('PASS empty home hides recommendation tab / opens first category / never scans other categories');
+  // 分类接口没有 pagecount 时按滑动继续加载；重复页返回相同条目时停止，避免无限触发。
   await run(main, `(() => {
-    const fetchPage = window.fetch;
-    window.previewCalls = [];
-    window.restorePreview = () => { window.fetch = fetchPage; };
-    window.fetch = (url,opts) => {
-      if (!url.includes('/emptyHome/category')) return fetchPage(url,opts);
-      const {tid,pg,extend} = JSON.parse(opts.body);
-      previewCalls.push([tid,pg,extend || {}]);
-      if (tid === 'tv') return Promise.resolve(Response.json({list:[null,{vod_name:'  '}]}));
-      if (tid === 'movie') return Promise.resolve(Response.json({error:'站点异常'}));
-      if (tid === 'anime') return Promise.reject(new TypeError('Failed to fetch'));
-      if (window.allEmpty) return Promise.resolve(Response.json({list:[]}));
-      return fetchPage(url,opts);
+    const real = window.fetch;
+    window.__scrollCalls = [];
+    window.__restoreScroll = () => { window.fetch = real; };
+    window.fetch = (url, opts) => {
+      if (!String(url).includes('/emptyHome/category')) return real(url, opts);
+      const { tid, pg } = JSON.parse(opts.body);
+      const page = Number(pg) || 1;
+      window.__scrollCalls.push([tid, page]);
+      if (tid === 'tv') {
+        const prefix = page === 1 ? 'A' : 'B';
+        const list = Array.from({ length: 24 }, (_, i) => ({ vod_id: prefix + i, vod_name: '滚动' + prefix + i }));
+        return Promise.resolve(Response.json({ list }));
+      }
+      return Promise.resolve(Response.json({
+        pagecount: 2,
+        list: Array.from({ length: 24 }, (_, i) => ({ vod_id: 'C' + page + '-' + i, vod_name: '分页' + page + '-' + i }))
+      }));
     };
-    categoryBar.firstChild.click();
+    categoryBar.children[0].click();
   })()`);
-  const expectedCalls = ['tv','movie','anime','show','doc'].map(tid => [tid,1,{}]);
-  await checkHomePreview('show1');
-  assert.deepEqual(await run(main, 'previewCalls'), expectedCalls.slice(0,4));
-  await run(main, 'window.allEmpty=true;previewCalls.length=0;categoryBar.firstChild.click()');
-  await until(main, "homeGridHost.textContent.includes('重试推荐') && categoryBar.children.length===6");
-  assert.deepEqual(await run(main, 'previewCalls'), expectedCalls);
-  await run(main, "restorePreview();homeGridHost.querySelector('button').click()");
-  await checkHomePreview('剧集1');
-  await run(main, `(() => {
-    const fetchPage = window.fetch;
-    window.previewCalls = [];
-    window.restorePreview = () => { window.fetch = fetchPage; };
-    window.fetch = (url,opts) => {
-      if (!url.includes('/emptyHome/category')) return fetchPage(url,opts);
-      const {tid} = JSON.parse(opts.body);
-      previewCalls.push(tid);
-      if (tid !== 'tv') return fetchPage(url,opts);
-      return new Promise(resolve => window.finishPreview = () => resolve(Response.json({list:[]})));
-    };
-    categoryBar.firstChild.click();
-  })()`);
-  await until(main, '!!window.finishPreview');
-  await run(main, 'categoryBar.children[2].click()');
+  await until(main, "homeGridHost.querySelectorAll('.vcard').length===24 && [...homeGridHost.querySelectorAll('.vname')].some(x=>x.textContent==='滚动A23')");
+  assert(await run(main, "!infiniteSentinel.classList.contains('hidden')"));
+  await run(main, 'content.scrollTop=content.scrollHeight');
+  await until(main, "homeGridHost.querySelectorAll('.vcard').length===48 && [...homeGridHost.querySelectorAll('.vname')].some(x=>x.textContent==='滚动B23')");
+  await run(main, 'content.scrollTop=content.scrollHeight');
+  await until(main, "window.__scrollCalls.some(x=>x[1]===3) && infiniteSentinel.classList.contains('hidden') && homeGridHost.querySelectorAll('.vcard').length===48");
+  await run(main, 'window.__restoreScroll()');
+  console.log('PASS infinite scroll loads pages without pagecount and stops on duplicate page');
+  await run(main, 'categoryBar.children[1].click()');
   await until(main, "homeGridHost.querySelector('.vname')?.textContent==='影片1'");
-  await run(main, 'finishPreview(); new Promise(resolve=>setTimeout(resolve,0))');
-  assert(await run(main, "homeGridHost.querySelector('.vname')?.textContent==='影片1'"));
-  assert.deepEqual(await run(main, 'restorePreview(); previewCalls'), ['tv','movie']);
-  console.log('PASS empty home scans categories in order / stops on success / retry / manual cancellation');
   await run(main, `(() => {
     const real = window.fetch;
     window.restoreSearch = () => { window.fetch = real; };
     window.fetch = (url,opts) => !String(url).includes('/search') ? real(url,opts) : Promise.resolve(Response.json({
-      list:[{vod_id:'msearch:导航测试',vod_name:'重复导航'},{vod_id:'vod',vod_name:'可播放结果'}]
+      list:[{vod_id:'msearch:1',vod_name:'影片1'},{vod_id:'vod',vod_name:'可播放结果'}]
     }));
     homeGridHost.querySelector('.vcard').click();
   })()`);
-  await until(main, "searchInput.value==='导航测试' && searchHead.textContent.includes('共 1 部')");
+  await until(main, "searchInput.value==='影片1' && searchHead.textContent.includes('共 1 部')");
   assert(await run(main, "searchGridHost.querySelector('.vname').textContent==='可播放结果'"));
   await run(main, 'restoreSearch();navHome.click()');
   console.log('PASS msearch navigation cards search by title and do not reappear as playback choices');
@@ -695,9 +750,33 @@ app.whenReady().then(async()=>{
   await until(failed, "document.querySelector('#fatalBox').offsetWidth>0");
   assert(await run(failed, "document.querySelector('#fatalText').textContent.includes('没有可播放')"));
   assert(await run(failed, "document.querySelector('#btnShareCopy').offsetWidth>0"));
+  assert.equal(await run(failed, "btnFatalLogin.offsetWidth"), 0);
   assert.equal(phases.resolves, resolvesBefore);
   failed.destroy();
   console.log('PASS unavailable share / original link available / no playback request');
+  const locked = windowForTest(true);
+  const lockedPayload = { ...payload, siteKey:'nodejs_woniu4k', siteName:'蜗牛|4K', vodId:'login-required', openedAt:Date.now() };
+  const beforeLogin = phases.resolves;
+  ipcMain.removeHandler('app:open-settings');
+  ipcMain.handle('app:open-settings', (_e, anchor) => {
+    assert.equal(anchor, 'pan/woniu4k');
+    return run(settings, 'window.__gotoTab(' + JSON.stringify(anchor) + ')');
+  });
+  await locked.loadURL(base+'/player.html#p='+encodeURIComponent(Buffer.from(JSON.stringify(lockedPayload)).toString('base64')));
+  await until(locked, "btnFatalLogin.offsetWidth>0");
+  assert(await run(locked, "fatalTitle.textContent.includes('登录蜗牛影视') && fatalText.textContent.includes('网盘链接') && tbTitle.textContent==='测试影片'"));
+  assert.equal(phases.loginDetails,1);
+  assert.equal(phases.resolves,beforeLogin);
+  assert(events.some(e=>e.site==='nodejs_woniu4k' && e.event==='detail_fail' && e.reason==='login'));
+  await run(locked, 'btnFatalLogin.click()');
+  await until(settings, "provTitle.textContent.includes('蜗牛影视') && provOverlay.classList.contains('open')");
+  await settingClick('#btnProvClose');
+  phases.loginComplete=true;
+  await run(locked,'btnFatalRetry.click()');
+  await until(locked,"video.currentTime>0 && !btnFatalLogin.offsetWidth");
+  assert.equal(phases.loginDetails,2);
+  locked.destroy();
+  console.log('PASS explicit login gate / no blind retry / correct account / retry after login');
   phases.pgsCase = true;
   phases.rejectLogin = true;
   phases.calls = 0;

@@ -60,7 +60,7 @@ function webdavChanges() {
 $('#btnWdSave').addEventListener('click', busyAction(async () => {
   try {
     const changes = webdavChanges();
-    if (!changes) return toast('WebDAV 配置未更改');
+    if (!changes) return toast('WebDAV 配置未更改', 'warn');
     await api('/backup/webdav', 'PUT', changes);
     webdavGeneration++;
     showWebdav({ ...changes, configured: true });

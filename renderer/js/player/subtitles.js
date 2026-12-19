@@ -195,7 +195,7 @@ export function createSubtitles({
     if (!ep || gen !== S.gen) return;
     const duration = mediaDuration();
     if (!S.canplayed || !Number.isFinite(duration) || duration <= 0) {
-      if (translate) toast('请等待视频时长加载完成后再试', '', 3000);
+      if (translate) toast('请等待视频时长加载完成后再试', 'warn', 3000);
       return;
     }
     if (translate) cancelSubtitleRequests();
@@ -598,12 +598,12 @@ export function createSubtitles({
       if (subTap !== tap || tap.mode !== mode || tap.trackId !== trackId) return;   // 期间已换轨/停用：丢弃
       if (r.status === 404) {
         // 收集器已过期（长时间没有字节流经过）。重新开启（新收集器从头计序号）后继续；连续失败才停
-        if (tap.reopening) { tapStopPoll(tap); toast('内嵌字幕收集器已失效', '', 3000); return; }
+        if (tap.reopening) { tapStopPoll(tap); toast('内嵌字幕收集器已失效', 'warn', 3000); return; }
         tap.reopening = true;
         const ok = await tapOpen(tap);
         tap.reopening = false;
         if (subTap === tap && tap.mode === mode) {
-          if (!ok) { tapStopPoll(tap); toast('内嵌字幕收集器已失效', '', 3000); return; }
+          if (!ok) { tapStopPoll(tap); toast('内嵌字幕收集器已失效', 'warn', 3000); return; }
           tap.cursors.set(trackId, 0);
         }
         return;
@@ -640,7 +640,7 @@ export function createSubtitles({
     tapTextState = { list: [], seen: new Set() };
     const name = `内嵌 · ${track.name || '轨道'}（随播放同步）`;
     updateSubBtn('external', name);
-    if (!pan) toast('文件较大，内嵌字幕改为随播放同步加载', '', 4000);   // 明确告知：整轨提取被拒，不是无声失败
+    if (!pan) toast('文件较大，内嵌字幕改为随播放同步加载', 'warn', 4000);   // 明确告知：整轨提取被拒，不是无声失败
     showOsd(`字幕：${name}`);
     if (tap) { tap.mode = 'text'; tap.trackId = track.trackId; tap.cursors.set(track.trackId, 0); tapSchedulePoll(tap); tapFocus(tap, track.trackId); }
   }

@@ -1,4 +1,5 @@
 import { $, $$, el, fmtTime, fmtWhen, attachImgFade, toast } from '../ui.js';
+import { logInfo } from '../logger.js';
 import { sourceOf, showHealth } from './discovery.js';
 import { drawShelf } from './showcase.js';
 import { playShare } from '../player-context.js';
@@ -37,7 +38,7 @@ export function initLibrary({ state, cards, currentSites, switchView, selectSour
   };
   function editSelected(remove) {
     const selected = [...$('#favHost').querySelectorAll('input:checked')].map(c => c.item);
-    if (!selected.length) return toast('请先勾选影片');
+    if (!selected.length) return toast('请先勾选影片', 'warn');
     const group = $('#favGroup').value.trim();
     if (remove && !confirm('取消收藏选中的 ' + selected.length + ' 部影片？')) return;
     if (store.updateFavorites(list => list.flatMap(f => {
@@ -142,7 +143,7 @@ export function initLibrary({ state, cards, currentSites, switchView, selectSour
     for (let n = 0; n < order.length; n++) {
       const i = order[n];
       const src = state.sources[i];
-      toast(`正在查找「${siteName || siteKey}」所在源：${src.name || src.url}（${n + 1}/${order.length}）…`, '', 3000);
+      logInfo('Library', `查找站点「${siteName || siteKey}」所在源：${src.name || '未命名源'}（${n + 1}/${order.length}）`);
       const ok = await selectSource(i);
       if (ok) {
         site = currentSites().find(match);

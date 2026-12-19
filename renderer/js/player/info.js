@@ -1,4 +1,5 @@
-import { $, el, toast } from '../ui.js';
+import { $, el } from '../ui.js';
+import { logInfo } from '../logger.js';
 
 export function infoPanel(video, state, details, onOffset) {
   const panel = $('#playInfo');
@@ -75,7 +76,7 @@ export function infoPanel(video, state, details, onOffset) {
   if (window.tvboxNative?.pin) pin.onclick = async() => {
     const active = await window.tvboxNative.pin();
     pin.textContent = active ? '取消置顶' : '置顶';
-    toast(active ? '窗口已置顶' : '已取消置顶');
+    logInfo('Player', active ? '窗口已置顶' : '已取消置顶');
   };
   else pin.hidden = true;
   return toggle;

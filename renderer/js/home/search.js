@@ -2,6 +2,7 @@ import { $, el, skeletonGrid } from '../ui.js';
 import { addResults, chooseSource, score, stationId } from './discovery.js';
 import { safeFetchJson, spiderCall } from '../spider.js';
 import * as store from '../store.js';
+import { logEvent } from '../logger.js';
 
 // ===================== 全网搜索 =====================
 function normTitle(s) {
@@ -103,6 +104,7 @@ export function initSearch({ state, currentSites, switchView, cards, openPlayerF
       } catch (e) {
         if (!ctl.signal.aborted) {
           failCount++;
+          logEvent('debug', 'Search', `站点「${site.name || site.key || '未命名'}」搜索失败：${e.message || e}`);
           store.recordHealth(stationId(site, extSrc), false, performance.now() - started);
         }
       } finally {

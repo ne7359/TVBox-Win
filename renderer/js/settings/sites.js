@@ -138,7 +138,7 @@ async function refreshSettingsRows() {
     $('#swTranscode').classList.toggle('on', !!d.showTranscode);
     $('#selProxyMode').value = d.proxyMode || 'legacy';
     // 网盘优先级
-    const prio = (d.panPriority || 'quark,uc,baidu,pan115,pan123,pan189,new139,guangya,thunder,direct').split(',').filter(Boolean);
+    const prio = (d.panPriority || 'quark,uc,baidu,ali,pan115,pan123,pan189,new139,guangya,thunder,direct').split(',').filter(Boolean);
     const names = d.providerNames || {};
     const host = $('#panPriorityHost');
     host.innerHTML = '';

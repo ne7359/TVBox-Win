@@ -15,14 +15,18 @@ import { refreshPans } from './settings/accounts.js';
 import { refreshSites, refreshSettingsRows, refreshEmby } from './settings/sites.js';
 import { refreshWebdav } from './settings/backup.js';
 import { renderAbout } from './settings/updates.js';
+import { initParseSettings, refreshParses } from './settings/parses.js';
+import { logInfo } from './logger.js';
 
 // ===================== Tab 切换 =====================
-function gotoTab(tab) {
+function gotoTab(anchor) {
+  const [tab, provider] = anchor.split('/');
   $$('.s-tab').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
   $$('.s-page').forEach(p => p.classList.toggle('active', p.id === `tab-${tab}`));
   location.hash = `tab=${tab}`;
-  if (tab === 'pan') refreshPans();
+  if (tab === 'pan') refreshPans(provider);
   if (tab === 'sites') { refreshSites(); refreshSettingsRows(); refreshEmby(); }
+  if (tab === 'parses') refreshParses();
   if (tab === 'app') { renderAppSrcList(); refreshStatus(); initAppSwitches(); }
   if (tab === 'controls') $('#sMain').scrollTop = 0;
   if (tab === 'data') refreshWebdav();
@@ -30,7 +34,7 @@ function gotoTab(tab) {
 }
 window.__gotoTab = gotoTab;
 $$('.s-tab').forEach(b => b.addEventListener('click', () => gotoTab(b.dataset.tab)));
-const hashTab = (location.hash.match(/tab=(\w+)/) || [])[1];
+const hashTab = new URLSearchParams(location.hash.slice(1)).get('tab') || 'pan';
 // ===================== 服务状态灯 =====================
 (async function pollSvc() {
   try {
@@ -163,6 +167,9 @@ function initAppSwitches() {
     $('#' + id).classList.toggle('on', settings[key] !== false);
   }
   $('#selPrebufferMin').value = String(settings.pausePrebufferMinutes || 3);
+  $('#swLogEnabled').classList.toggle('on', settings.logEnabled !== false);
+  $('#selLogLevel').value = ['error', 'warn', 'info', 'debug'].includes(settings.logLevel) ? settings.logLevel : 'info';
+  $('#selLogLevel').disabled = settings.logEnabled === false;
 }
 $('#swAutostart').addEventListener('click', busyAction(async (e) => {
   const control = e.currentTarget;
@@ -200,6 +207,22 @@ for (const [id, key] of Object.entries(switches)) {
 $('#selPrebufferMin').addEventListener('change', (e) => {
   store.saveSettings({ pausePrebufferMinutes: Number(e.target.value) || 3 });
 });
+$('#swLogEnabled').addEventListener('click', (e) => {
+  const control = e.currentTarget;
+  const on = !control.classList.contains('on');
+  if (!store.saveSettings({ logEnabled: on })) return;
+  control.classList.toggle('on', on);
+  $('#selLogLevel').disabled = !on;
+  if (on) logInfo('Settings', '运行日志已开启');
+});
+$('#selLogLevel').addEventListener('change', (e) => {
+  const level = ['error', 'warn', 'info', 'debug'].includes(e.target.value) ? e.target.value : 'info';
+  if (!store.saveSettings({ logLevel: level })) {
+    e.target.value = store.getSettings().logLevel || 'info';
+    return;
+  }
+  logInfo('Settings', '日志等级已调整为 ' + level);
+});
 
 async function refreshStatus() {
   const host = $('#statusHost');
@@ -215,7 +238,7 @@ async function refreshStatus() {
         lines.push(`数据目录：${info.dataDir}`);
         lines.push('  ├ wexfnwconfig.json   配置库（网盘 Cookie / 站源开关 / 运行设置）');
         lines.push('  ├ data/               预置数据（115 分享库等）');
-        lines.push('  ├ logs/               运行日志（main.log 网关 · backend.log 引擎）');
+        lines.push('  ├ logs/               运行日志（main.log · backend.log · play-debug.log）');
         lines.push('  └ vod_cache/          视频流缓存（可随时清空）');
       }
     }
@@ -291,4 +314,5 @@ $$('.switch').forEach(sw => {
 // 外观（主题色/背景/动效开关）与主界面保持一致并实时跟随
 initAppearanceSync();
 initPreferences(api);
-gotoTab($$('.s-tab').some(btn => btn.dataset.tab === hashTab) ? hashTab : 'pan');
+initParseSettings();
+gotoTab($$('.s-tab').some(btn => btn.dataset.tab === hashTab.split('/')[0]) ? hashTab : 'pan');

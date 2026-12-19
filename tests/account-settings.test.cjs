@@ -78,6 +78,7 @@ test('网盘逐字段保存与清除匹配引擎路由，账号成对提交，�
     '夸克网盘': ['/credential/quark/cookie'],
     'UC 网盘': ['/credential/uc/cookie', '/credential/uc/token', '/credential/uc/refreshtoken'],
     '百度网盘': ['/credential/baidu/cookie'],
+    '阿里云盘': ['/credential/ali/refreshtoken'],
     '115 网盘': ['/pan115/cookie'],
     '123 分享社区': ['/credential/pan123ziyuan/cookie'],
     '天翼云盘': ['/pan189/cookie'],

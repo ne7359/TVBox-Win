@@ -1,6 +1,7 @@
 /**
  * TVBox Win — DOM / UI 工具
  */
+import { logEvent } from './logger.js';
 
 export function $(sel, root = document) { return root.querySelector(sel); }
 export function $$(sel, root = document) { return Array.from(root.querySelectorAll(sel)); }
@@ -25,6 +26,10 @@ export function el(tag, attrs = {}, ...children) {
 // ---------- Toast ----------
 let toastHost = null;
 export function toast(msg, type = '', ms = 2600) {
+  const level = type === 'err' ? 'error' : type === 'warn' ? 'warn' : 'info';
+  logEvent(level, 'UI', msg);
+  // 常规成功/进度信息只写日志；界面只展示需要用户处理的异常与警告。
+  if (type !== 'err' && type !== 'warn') return;
   if (!toastHost) {
     toastHost = document.createElement('div');
     toastHost.id = 'toastHost';

@@ -96,6 +96,27 @@ test('分块字幕跨 UTF-8 字符、损坏行、末尾无换行和服务错误'
   assert.match(toVTT('1\n00:00:01,000 --> 00:00:02,000\n测试'), /^WEBVTT[\s\S]+测试/);
 });
 
+test('只在明确要求登录时提示，区分站点账号、网盘账号、失效和空资源', async () => {
+  const { loginPrompt, playbackFailure } = await import('../renderer/js/player/playback-state.js');
+  const site = { siteName:'蜗牛|4K',siteKey:'nodejs_woniu4k' };
+  const vod = {vod_name:'示例',loginRequired:true,loginProvider:'woniu4k'};
+  const notice = loginPrompt({list:[vod]},site);
+  assert.equal(notice.provider,'woniu4k');
+  assert.match(notice.title,/登录蜗牛影视/);
+  assert.match(notice.reason,/网盘链接/);
+  assert.match(loginPrompt({list:[{...vod,loginRejected:true}]},site).title,/重新登录/);
+  assert.equal(loginPrompt({list:[{...vod,vod_play_url:'正片$ready'}]},site),null);
+  assert.equal(loginPrompt({list:[{vod_content:'需要登录'}]},site),null);
+  for (const msg of ['暂无选集','网络超时','HTTP 403','分享已失效','页面有登录按钮']) {
+    assert.equal(loginPrompt({msg},site),null);
+  }
+  const unknown = {siteName:'其他站点'};
+  assert.equal(loginPrompt({msg:'请先登录后观看'},unknown).provider,undefined);
+  assert.match(loginPrompt({code:401},unknown).title,/其他站点/);
+  assert.equal(loginPrompt({error:'百度网盘登录已过期'},site,'play').provider,'baidu');
+  assert.equal(playbackFailure('detail','需要登录后才能观看'),'login');
+});
+
 test('资源和账号问题与网络超时分类，失效的分享不触发转存刷新', async () => {
   const { playbackFailure } = await import('../renderer/js/player/playback-state.js');
   const classify = msg => playbackFailure('parse', msg);

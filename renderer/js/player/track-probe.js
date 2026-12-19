@@ -35,7 +35,7 @@ export function createTrackProbe({ state, currentUrl, request, apply, notify }) 
       if (!current()) return;
       clearTimeout(retry);
       failures++;
-      notify(failures < 3 ? '轨道探测失败，稍后自动重试' : '轨道探测连续失败，已暂停自动重试', '', 3200);
+      notify(failures < 3 ? '轨道探测失败，稍后自动重试' : '轨道探测连续失败，已暂停自动重试', 'warn', 3200);
       if (failures < 3) retry = setTimeout(() => { if (current()) probe(true); }, 60000);
     }
   }

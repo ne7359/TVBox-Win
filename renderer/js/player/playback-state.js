@@ -1,4 +1,5 @@
 import { djb2 } from '../ui.js';
+import { PROVIDERS } from '../settings/providers.js';
 
 export function resolveEpisode(lines, h) {
   if (!h) return null;
@@ -16,7 +17,10 @@ export function resolveEpisode(lines, h) {
 // 错误原文可能含分享地址或账号信息，诊断只记录分类。
 export function playbackFailure(kind, message) {
   const text = String(message || '');
-  if (/未登录|请(?:先|重新|再次).{0,24}登录|(?:还没有|未)配置.{0,20}(?:token|cookie)|(?:cookie|登录状态|登录凭据).{0,10}(?:失效|过期)/i.test(text)) return 'login';
+  const notice = text.replace(/登陆/g, '登录').replace(/\s+/g, ' ');
+  if (/未登录|请(?:先|重新|再次).{0,24}登录|请登录|(?:需要|必须|要求)先?登录|登录后(?:才|即)?(?:可以?|能)?(?:观看|播放|查看|获取|访问|解锁)/.test(notice) ||
+      /(?:还没有|未)配置.{0,20}(?:token|cookie)|(?:cookie|登录(?:状态|凭据)?).{0,10}(?:失效|过期)/i.test(notice) ||
+      /\blogin[_ ]required\b|\bplease (?:sign|log) in\b|\bHTTP\s*401\b/i.test(notice)) return 'login';
   if (/额度不足|超出.{0,8}(?:额度|配额)|容量不足|空间不足|配额已用完/.test(text)) return 'quota';
   if (/分享.{0,20}(?:已失效|已被取消|不含视频|不存在)|未返回分享链接|资源已删除|已停止分享/.test(text)) return 'unavailable';
   if (/stoken|过期|转存/i.test(text)) return 'refresh';
@@ -24,6 +28,37 @@ export function playbackFailure(kind, message) {
   if (/没有可播放|未解析出可播放|未返回可播放地址|未获取到影片详情|未返回选集|没有解析出线路/.test(text)) return 'no_media';
   if (/network|econn|socket|fetch|连接中断/i.test(text)) return 'network';
   return kind;
+}
+
+// 只使用接口明确返回的登录信号，不从站点名、空列表、影片简介或 403 推断。
+export function loginPrompt(data, site, stage = 'detail') {
+  const vod = data?.list?.[0];
+  if (vod?.vod_play_url?.trim?.() || (stage === 'play' && /^https?:/i.test(data?.url))) return null;
+  const message = [data?.error, data?.message, data?.msg, vod?.msg]
+    .filter(s => typeof s === 'string').join(' ');
+  const required = [data, vod].some(x => x?.loginRequired === true || x?.needLogin === true);
+  if (!required && Number(data?.status ?? data?.code) !== 401 && playbackFailure('', message) !== 'login') return null;
+
+  // 只允许跳转到应用内已注册的账号页，不打开上游返回的登录网址。
+  const providerId = vod?.loginProvider || data?.loginProvider;
+  const siteId = String(site.siteKey || '').replace(/^nodejs_/, '');
+  const provider = PROVIDERS.find(p => p.id === providerId) ||
+    PROVIDERS.find(p => message.includes(p.name)) ||
+    (stage === 'detail' && PROVIDERS.find(p => p.id === siteId));
+  const name = provider?.name || site.siteName || '该站点';
+  const again = vod?.loginRejected || data?.loginRejected || /过期|失效|重新登录|再次登录/.test(message);
+  const title = '请' + (again ? '重新' : '') + '登录' + name;
+  let reason;
+  if (provider?.id === 'woniu4k' && stage === 'detail') {
+    reason = again ? '当前登录状态未通过站点验证，无法获取网盘链接和选集。\n请重新登录蜗牛影视，再返回重试。'
+      : '游客只能查看影片信息，无法获取网盘链接和选集。\n即使已登录网盘，也需要单独登录蜗牛影视。';
+  } else {
+    const blocked = stage === 'detail' ? '获取选集' : '获取播放地址';
+    reason = again ? '当前登录状态已失效，无法' + blocked + '。'
+      : '该资源需要登录后才能' + blocked + '。';
+    reason += provider ? '\n请在设置中心完成登录，然后返回重试。' : '\n请在对应站点登录后重试，或更换其他站点。';
+  }
+  return { title, reason, provider: provider?.id };
 }
 
 export function episodeNumber(name) {

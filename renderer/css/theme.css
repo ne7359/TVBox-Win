@@ -556,6 +556,7 @@ body.nav-hidden .sidebar { transform: translateX(-105%); }
   cursor: pointer;
 }
 .toast.ok { border-color: color-mix(in srgb, var(--ok) 50%, transparent); }
+.toast.warn { border-color: color-mix(in srgb, var(--warn) 55%, transparent); }
 .toast.err { border-color: color-mix(in srgb, var(--err) 50%, transparent); }
 @keyframes toastIn { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
 .toast.out { opacity: 0; transform: translateY(8px); transition: opacity var(--dur-2), transform var(--dur-2); }

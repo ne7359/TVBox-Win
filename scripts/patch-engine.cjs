@@ -1,5 +1,5 @@
 'use strict';
-// 第三方引擎升级后手工重放。只移除启动时的每日任务，保留用户发起的播放与转存。
+// 第三方引擎升级后手工重放。每个补丁都检查唯一锚点，防止误改其他站点。
 const fs = require('node:fs');
 const path = require('node:path');
 const entry = path.resolve(__dirname, '../backend/index.js');
@@ -7,7 +7,7 @@ const launch = 's.dailyTransfer.prepare(),';
 const marker = '/* TVBox Win: daily transfer disabled */';
 const anchor = 's.get("/health",';
 
-function patchEngine(source) {
+function patchLaunch(source) {
   const original = launch + anchor;
   const patched = marker + anchor;
   const count = token => source.split(token).length - 1;
@@ -18,13 +18,79 @@ function patchEngine(source) {
   return source.replace(original, patched);
 }
 
+// 蜗牛详情页会正常返回影片资料，只有网盘区域标出登录限制。
+// 只在没有可解析的分享链接时保留这个信号，不传出页面、链接或登录凭据。
+const emptyDetail = 'm=OFt(c,n);if(!m.length)return d;';
+const loginDetail = 'm=OFt(c,n);if(!m.length)return require("./site-access.cjs").woniuDetail(d,c,!!e.cookie);';
+function patchBase(source) {
+  const result = patchLaunch(source);
+  const count = token => result.split(token).length - 1;
+  if (count(emptyDetail) + count(loginDetail) !== 1) {
+    throw Error('蜗牛详情解析已变化，请核对登录限制判断和回归测试');
+  }
+  return result.replace(emptyDetail, loginDetail);
+}
+
+// 阿里云盘复用引擎的网盘注册表、选集编码、播放及设置路由。
+// 分享页只能试看时单独命名，不生成误导用户的原画/极速线路。
+const aliPatches = [
+  ['Be0={quark:', 'Be0={ali:require("./alipan.cjs").sharePattern,quark:'],
+  ['["thunder","\\u8FC5\\u96F7"],["direct","Direct"]]', '["thunder","\\u8FC5\\u96F7"],["ali","阿里云盘"],["direct","Direct"]]'],
+  ['function NCt(e,t,n){return e==="quark"', 'function NCt(e,t,n){return e==="ali"?new(require("./alipan.cjs").AliPan)(n):e==="quark"'],
+  ['function s_t(e){return["quark"', 'function s_t(e){return["ali","quark"'],
+  ['function f1(e){return{quark:', 'function f1(e){return{ali:"阿里云盘",quark:'],
+  ['function n_t(e,t,n,s,c,l){if(e.id==="baidu")',
+    'function n_t(e,t,n,s,c,l){if(e.id==="ali"&&t.preview)return[zn(d1(e.name,"试看",n,s),t.files.map(v=>Nm(e,t,v,"preview")))];if(e.id==="baidu")'],
+  ['priority:"quark,uc,baidu,pan115', 'priority:"quark,uc,baidu,ali,pan115'],
+  ['function PCe(e){let t=["quark","uc","baidu","pan115"', 'function PCe(e){let t=["quark","uc","baidu","ali","pan115"'],
+  ['Wvt={quark:', 'Wvt={ali:{refreshtoken:"/pan/ali/refreshToken"},quark:'],
+  ['SCe={quark:', 'SCe={ali:["refreshtoken"],quark:'],
+  ['providers:{quark:g.quark', 'providers:{ali:await e.panService.registry.get("ali").status(),quark:g.quark'],
+  // 复用 Wee 的二维码生成、任务表、过期清理和取消接口。
+  ['async createTask(t){if(t==="quark")', 'async createTask(t){if(t==="ali")return this.server.panService.registry.get("ali").startQr();if(t==="quark")'],
+  ['async poll(t,n){this.cleanup();let s=Of.get(n);', 'async poll(t,n){this.cleanup();if(t==="ali")return this.server.panService.registry.get("ali").pollQr(n,Of);let s=Of.get(n);'],
+  ['return await e.credentials.setCredential(l,d,String(c.body?.value||"")),yn(',
+    'return l==="ali"?await e.panService.registry.get("ali").setCredential(String(c.body?.value||"")):await e.credentials.setCredential(l,d,String(c.body?.value||"")),yn('],
+  ['return await e.credentials.setCredential(l,d,""),yn(',
+    'return l==="ali"?await e.panService.registry.get("ali").setCredential(""):await e.credentials.setCredential(l,d,""),yn('],
+  // 盘搜、珈珈、九七及站点自己的网盘白名单。
+  ['!t||t.includes("alipan")||t.includes("aliyundrive")||t.includes("magnet:?xt")', '!t||t.includes("magnet:?xt")'],
+  ['function Jpe(e){let t=', 'function Jpe(e){if(Be0.ali.test(e)||/^(ali|aliyun|alipan|aliyundrive)$/i.test(e))return"阿里云盘";let t='],
+  ['function q0r(e){let t=', 'function q0r(e){if(Be0.ali.test(e))return true;let t='],
+  ['function QUt(e){let t=', 'function QUt(e){if(Be0.ali.test(e))return true;let t='],
+  ['let l=String(c?.url||"").trim();sO(l)', 'let l=require("./alipan.cjs").withPassword(String(c?.url||"").trim(),c?.password||c?.pwd);sO(l)'],
+  ['String(l?.share_url||"")}async function Mm0', 'require("./alipan.cjs").withPassword(String(l?.share_url||""),l?.share_pwd||l?.password)}async function Mm0'],
+  ['(?:quark\\.cn|uc\\.cn|baidu\\.com|123pan', '(?:quark\\.cn|uc\\.cn|baidu\\.com|alipan\\.com|aliyundrive\\.com|123pan'],
+  ['(?:quark|uc|baidu|123|guangya|xunlei|115)', '(?:quark|uc|baidu|alipan|aliyundrive|123|guangya|xunlei|115)'],
+  ['c==="pan115"&&n.add("115")', 'c==="pan115"?n.add("115"):c==="ali"&&n.add("阿里云盘")'],
+  ['if(U0r(g))continue;let y=Pm0', 'if(!$0r(g))continue;let y=Pm0'],
+  ['function U0r(e){return e===3}function $0r(e){return{1:"baidu",2:"quark",4:', 'function $0r(e){return{1:"baidu",2:"quark",3:"aliyun",4:'],
+  ['function F0r(e){return{1:"Baidu",2:"Quark",4:', 'function F0r(e){return{1:"Baidu",2:"Quark",3:"阿里云盘",4:'],
+  ['PMt=["quark","uc","baidu","pan115"', 'PMt=["quark","uc","baidu","ali","pan115"'],
+  ['uUt=["quark","uc","baidu","pan115"', 'uUt=["quark","uc","baidu","ali","pan115"'],
+  ['function nu0(e,t=[],n=-1){let s=', 'function nu0(e,t=[],n=-1){if(e==="ali")return"阿里云盘";let s='],
+  ['function vu0(e){return{quark:', 'function vu0(e){return{ali:"阿里云盘",quark:'],
+  [String.raw`&&(/pan\.quark\.cn\/s\//i.test(t)||/drive\.uc`, String.raw`&&(Be0.ali.test(t)||/pan\.quark\.cn\/s\//i.test(t)||/drive\.uc`]
+];
+
+function patchEngine(source) {
+  let result = patchBase(source);
+  for (const [before, after] of aliPatches) {
+    const oldCount = result.split(before).length - 1;
+    const newCount = result.split(after).length - 1;
+    if (oldCount + newCount !== 1) throw Error('阿里云盘引擎锚点已变化，请核对 ' + before);
+    if (oldCount) result = result.replace(before, () => after);
+  }
+  return result;
+}
+
 if (require.main === module) {
   const source = fs.readFileSync(entry, 'utf8');
   const result = patchEngine(source);
   if (result !== source) {
-    if (process.argv.includes('--check')) throw Error('引擎未应用每日转存补丁，请执行 npm run patch:engine 后复测');
+    if (process.argv.includes('--check')) throw Error('引擎补丁不完整，请执行 npm run patch:engine 后复测');
     fs.writeFileSync(entry, result);
   }
-  console.log('引擎启动检查通过，已禁用每日转存');
+  console.log('引擎检查通过，已禁用每日转存，保留站点登录提示并接入阿里云盘');
 }
-module.exports = { patchEngine };
+module.exports = { patchEngine, patchBase };

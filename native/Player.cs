@@ -105,14 +105,33 @@ internal static class Player {
     static void Emit(object value) {
         lock(json)Console.Error.WriteLine(json.Serialize(value));
     }
-    static void Tracks() {
+    static int[] Programs(string key) {
+        string ids=Get(key+"program-ids");
+        if(String.IsNullOrEmpty(ids))return null;
+        // The string API returns comma-separated IDs, including "0" for the first program.
+        var programs=new List<int>();
+        foreach(string part in ids.Trim('[',']').Split(',')) {
+            int id;
+            if(int.TryParse(part,out id)) programs.Add(id);
+        }
+        return programs.ToArray();
+    }
+    static void Tracks(bool hls) {
         var list=new List<object>();
         int count=(int)Math.Min(256,Number("track-list/count"));
         for(int i=0;i<count;i++) {
             var key="track-list/"+i+"/";
             var type=Get(key+"type");
-            if(type=="video" || Get(key+"external")=="yes") continue;
+            if(Get(key+"external")=="yes") continue;
+            if(type=="video") {
+                if(hls && Get(key+"image")!="yes" && Get(key+"albumart")!="yes")
+                    list.Add(new { type, id=Number(key+"id"), selected=Get(key+"selected")=="yes",
+                        width=Number(key+"demux-w"), height=Number(key+"demux-h"),
+                        bitrate=Number(key+"hls-bitrate"), videoCodec=Get(key+"codec"), programs=Programs(key) });
+                continue;
+            }
             list.Add(new { type, id=Number(key+"id"), codec=Get(key+"codec"),
+              programs=hls ? Programs(key) : null,
               lang=Get(key+"lang"), title=Get(key+"title"), selected=Get(key+"selected")=="yes" });
         }
         Emit(new {kind="tracks",tracks=list,container=Get("file-format"),codec=Get("video-format")});
@@ -138,7 +157,7 @@ internal static class Player {
                 case "seek": Command("seek",value,"absolute+exact"); break;
                 case "sub": Command("sub-add",value,"select"); break;
                 case "pause": case "mute": case "volume": case "speed":
-                case "aid": case "sid": case "audio-delay": case "sub-delay": case "sub-font-size":
+                case "vid": case "aid": case "sid": case "audio-delay": case "sub-delay": case "sub-font-size":
                     mpv_set_property_string(mpv,key,value); break;
                 }
             } catch { Console.Error.WriteLine("{\"kind\":\"control-error\"}"); }
@@ -194,6 +213,8 @@ internal static class Player {
         Option("ytdl","no"); Option("input-default-bindings","no");
         Option("audio-file-auto","no"); Option("sub-auto","no"); Option("access-references",hls?"yes":"no");
         if(hls) {
+            // HLS 通常把各档画质分到不同节目中，默认只列出当前节目的轨道。
+            Option("flatten-editions","yes");
             Option("demuxer","lavf");
             Option("demuxer-lavf-format","hls");
             Option("network-timeout","15");
@@ -243,7 +264,7 @@ internal static class Player {
             int ev=Marshal.ReadInt32(mpv_wait_event(mpv,0.04));
             if(ev==1) return;
             if(ev==7) throw new Exception("end-file");
-            if(ev==8) { loaded=true; Tracks(); }
+            if(ev==8) { loaded=true; Tracks(hls); }
             if(!loaded) continue;
             if(ev!=21 && clock.ElapsedMilliseconds<next) continue;
             next=clock.ElapsedMilliseconds+140;

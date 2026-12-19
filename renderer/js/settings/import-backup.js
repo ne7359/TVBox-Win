@@ -18,7 +18,7 @@ export async function importBackup(kind, input) {
     if (result.error) throw Error(result.error);
     if (pack.engine) broadcast('builtin-sites-changed', {});
     broadcast('config-changed', {});
-    toast('已导入，原数据已备份到 ' + result.backup, 'ok', 6500);
+    toast('导入完成，原数据已备份到 ' + result.backup, 'warn', 6500);
     return true;
   } catch (err) {
     toast('导入失败：' + err.message, 'err', 9000);

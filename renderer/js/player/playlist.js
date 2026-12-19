@@ -131,6 +131,7 @@ export function initPlaylist({ S, work, currentLine, currentEp, selectEp, switch
 // ===================== 线路优选（按已登录网盘） =====================
 // 线路名 → 网盘 provider 键（与设置中心 /api/status 的 providers 对齐）
 const LINE_PAN_MAP = [
+  [/阿里|aliyundrive|alipan|^ali\b/i, 'ali'],
   [/夸克|quark/i, 'quark'],
   [/UC|uc网盘/i, 'uc'],
   [/115/i, 'pan115'],

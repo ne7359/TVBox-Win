@@ -5,16 +5,23 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { patchEngine } = require('../scripts/patch-engine.cjs');
+const { patchEngine, patchBase } = require('../scripts/patch-engine.cjs');
 
 test('每日转存补丁可重复应用，遇到未知引擎布局停止', () => {
   const entry = process.env.TVBOX_QA_ENTRY || path.resolve(__dirname, '../backend/index.js');
   const current = fs.readFileSync(entry, 'utf8');
   assert(patchEngine(current) === current, '引擎没有应用每日转存补丁');
-  const original = 's.dailyTransfer.prepare(),s.get("/health",handler)';
-  const patched = patchEngine(original);
+  const start = 's.dailyTransfer.prepare(),s.get("/health",handler)';
+  const detail = 'm=OFt(c,n);if(!m.length)return d;';
+  const original = start + ';' + detail;
+  const patched = patchBase(original);
   assert(!patched.includes('dailyTransfer.prepare'));
-  assert.equal(patchEngine(patched), patched);
+  assert(patched.includes('site-access.cjs'));
+  assert.equal(patchBase(patched), patched);
+  assert.throws(() => patchEngine(patched), /阿里云盘/);
+  assert.throws(() => patchEngine(current + 'Be0={quark:'), /阿里云盘/);
+  assert.throws(() => patchEngine(start), /蜗牛详情/);
+  assert.throws(() => patchEngine(original + detail), /蜗牛详情/);
   assert.throws(() => patchEngine(original + original), /启动逻辑/);
   assert.throws(() => patchEngine('unknown'), /启动逻辑/);
 });
@@ -37,7 +44,15 @@ async function checkEngine() {
   };
   let server;
   globalThis.catServerFactory = handler => {
-    server = http.createServer(handler);
+    server = http.createServer((req,res) => {
+      if (req.url === '/locked' || req.url === '/ordinary') {
+        res.setHeader('Content-Type','text/html; charset=utf-8');
+        const locked = '<div class="pan-lock-box"><p class="pan-lock-desc">游客可浏览影片信息，登录后可查看完整网盘链接。</p></div>';
+        return res.end('<h1>测试影片</h1><nav>登录</nav><div id="detailDescText">登录后可查看完整网盘链接</div>' +
+          (req.url === '/locked' ? locked : ''));
+      }
+      handler(req,res);
+    });
     return server;
   };
   const engine = require(process.env.TVBOX_QA_ENTRY);
@@ -48,12 +63,106 @@ async function checkEngine() {
   try {
     const health = await (await request('/health')).json();
     assert(health.ok);
+    const detail = async page => (await (await request('/spider/woniu4k/3/detail',
+      send('POST', {id:base+page}))).json()).list[0];
+    const locked = await detail('/locked');
+    assert.equal(locked.vod_name,'测试影片');
+    assert.equal(locked.loginRequired,true);
+    assert.equal(locked.loginProvider,'woniu4k');
+    assert.equal(locked.loginRejected,false);
+    assert.equal((await detail('/ordinary')).loginRequired,undefined);
     const config = await (await request('/config')).json();
     assert(config.video.sites.length > 0);
     assert(!Object.hasOwn(config.video, 'danmuSearchUrl'));
     const status = await (await request('/website/api/status')).json();
     assert(!Object.hasOwn(status.data, 'autoDanmaku'));
     assert(Object.hasOwn(status.data, 'showTranscode') && Object.hasOwn(status.data, 'proxyMode'));
+    assert.equal(status.data.providerNames.ali, '阿里云盘');
+    assert.equal(status.data.providers.ali.configured, false);
+    assert(status.data.panPriority.split(',').includes('ali'));
+    const originalFetch = global.fetch;
+    const aliRoute = '/website/api/credential/ali/refreshtoken';
+    const aliUrl = 'https://www.aliyundrive.com/s/Fixture/folder/season?pwd=aBc1';
+    const push = async (action, id) => (await request('/spider/push/' + action, send('POST', { id }))).json();
+    try {
+      const qr = async (action, taskId) => (await request('/website/api/login/' + action,
+        send('POST', { provider: 'ali', taskId }))).json();
+      const qrStates = ['NEW', 'SCANED', 'CONFIRMED'];
+      let exchanges = 0;
+      global.fetch = async (url, options) => {
+        if (url.startsWith('https://passport.aliyundrive.com/newlogin/qrcode/')) {
+          assert.equal(options.body.get('appName'), 'aliyun_drive');
+          if (url.endsWith('/generate.do')) return Response.json({ content: { data: {
+            codeContent: 'https://example.invalid/qr', ck: 'fixture-ck', t: 123
+          } } });
+          assert.equal(options.body.get('ck'), 'fixture-ck');
+          assert.equal(options.body.get('t'), '123');
+          const data = { qrCodeStatus: qrStates.shift() };
+          if (data.qrCodeStatus === 'CONFIRMED') data.bizExt = Buffer.from(JSON.stringify({
+            pds_login_result: { refreshToken: 'fixture-qr' }
+          })).toString('base64');
+          return Response.json({ content: { data } });
+        }
+        if (url === 'https://auth.aliyundrive.com/v2/account/token') {
+          const token = JSON.parse(options.body);
+          assert.equal(token.grant_type, 'refresh_token');
+          assert.equal(token.refresh_token, exchanges++ === 0 ? 'fixture-refresh' : 'fixture-qr');
+          return Response.json({ access_token: 'fixture-access', refresh_token: 'fixture-rotated', default_drive_id: 'drive' });
+        }
+        if (!url.startsWith('https://api.aliyundrive.com/')) return originalFetch(url, options);
+        const body = JSON.parse(options.body);
+        assert.equal(body.share_id, 'Fixture');
+        if (url.endsWith('/get_share_token')) {
+          assert.equal(body.share_pwd, 'aBc1');
+          return Response.json({ share_token: 'fixture-share' });
+        }
+        assert.equal(options.headers['x-share-token'], 'fixture-share');
+        if (url.endsWith('/list_by_share')) {
+          assert.equal(body.parent_file_id, 'season');
+          return Response.json({ items: [{ file_id: 'ep1', type: 'file', name: 'E1.mp4' }] });
+        }
+        assert(url.endsWith('/get_video_preview_play_info_by_share'));
+        assert.equal(body.file_id, 'ep1');
+        return Response.json({ video_preview_play_info: { quick_video_list: [
+          { template_id: 'HD', status: 'finished', preview_url: 'https://example.invalid/test.m3u8' }
+        ] } });
+      };
+      const preview = (await push('detail', aliUrl)).list[0];
+      assert.equal(preview.vod_play_from, '阿里云盘试看');
+      const play = await push('play', preview.vod_play_url.split('$')[1]);
+      assert.equal(play.format, 'm3u8');
+      assert.equal(play.url, 'https://example.invalid/test.m3u8');
+      assert.deepEqual(play.header, { Referer: 'https://www.alipan.com/' });
+      assert.equal((await (await request(aliRoute, send('PUT', { value: 'fixture-refresh' }))).json()).code, 0);
+      const configured = await (await request('/website/api/status')).json();
+      assert.equal(configured.data.providers.ali.configured, true);
+      const account = (await push('detail', aliUrl)).list[0];
+      assert.equal(account.vod_play_from, '阿里云盘原画$$$阿里云盘极速');
+      for (const [i, group] of account.vod_play_url.split('$$$').entries()) {
+        const decoded = Buffer.from(group.split('$')[1], 'base64').toString();
+        assert.doesNotMatch(decoded, /fixture-share|fixture-refresh/);
+        assert.equal(JSON.parse(decoded).mode, ['original', 'speed'][i]);
+      }
+      assert.equal((await (await request(aliRoute, { method: 'DELETE' })).json()).code, 0);
+      assert.equal((await (await request('/website/api/status')).json()).data.providers.ali.configured, false);
+      const first = await qr('start');
+      assert.match(first.qrImage, /^data:image\/png;base64,/);
+      assert(!JSON.stringify(first).includes('fixture-ck'));
+      assert.equal((await qr('cancel', first.taskId)).code, 0);
+      assert.equal((await qr('poll', first.taskId)).status, 'expired');
+      const next = await qr('start');
+      for (const expected of ['waiting', 'scanned', 'success', 'expired']) {
+        const result = await qr('poll', next.taskId);
+        assert.equal(result.status, expected);
+        assert.doesNotMatch(JSON.stringify(result), /fixture-|bizExt/);
+      }
+      const loggedIn = await (await request('/website/api/status')).json();
+      assert.equal(loggedIn.data.providers.ali.login, true);
+      assert.equal(exchanges, 2);
+      assert.doesNotMatch(JSON.stringify(loggedIn), /fixture-(qr|access|rotated)/);
+      assert.doesNotMatch(await (await request('/website/api/credentials')).text(), /fixture-(qr|access|rotated)/);
+      await request(aliRoute, { method: 'DELETE' });
+    } finally { global.fetch = originalFetch; }
     // 与 settings/accounts.js 使用相同的请求体。仅在临时配置中验证本地字段操作，
     // 账号密码登录、短信和扫码使用独立的模拟界面测试，不请求网盘服务。
     const readFields = async () => (await (await request('/website/api/credentials')).json()).data;
