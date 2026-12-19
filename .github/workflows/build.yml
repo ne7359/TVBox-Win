@@ -1,4 +1,4 @@
-name: Build TVBox Win
+name: Build TVBox
 
 on:
   workflow_dispatch:
