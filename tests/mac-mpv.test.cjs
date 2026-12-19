@@ -83,6 +83,11 @@ test('CI mac 步骤顺序正确且宿主失败不静默，package.json 随包带
     assert.ok(download >= 0 && build > download, arch + ' 应先下载 dylibs 再编译宿主');
   }
   assert.ok(yml.includes('QTM_MAC_HOST_MISSING'));
+  // IINA 库名带版本号 libmpv.2.dylib，没有 libmpv.dylib：
+  // 构建脚本必须直接传库文件路径链接，不能写 -lmpv（ld: library 'mpv' not found）
+  const buildScript = fs.readFileSync(path.join(root, 'scripts', 'build-mac-host.cjs'), 'utf8');
+  assert.ok(!buildScript.includes("'-lmpv'"), '不能用 -lmpv 链接，库名是 libmpv.2.dylib');
+  assert.ok(buildScript.includes("path.join(libDir, 'libmpv.2.dylib')"), '应直接传 libmpv.2.dylib 路径给 swiftc');
   const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
   assert.ok(pkg.build.mac.extraResources[0].filter.includes('TVBoxPlayerMac'));
   assert.ok(pkg.build.asarUnpack.some(x => x.includes('koffi-darwin-arm64')));
