@@ -245,18 +245,6 @@ TVBox_Win/
 
 ---
 
-## 📸 界面预览
-
-| 主界面 | 播放器 | 设置中心 |
-|---|---|---|
-| ![main](docs/screenshots/main-grid.png) | ![player](docs/screenshots/player.png) | ![settings](docs/screenshots/settings-app.png) |
-
-**4K 网盘资源实播**（夸克转存 12.5GB 原画 MKV，3840×1646 硬解）：
-
-![4K](docs/screenshots/player-4k-pan.png)
-
----
-
 ## 📄 许可
 
 MIT
