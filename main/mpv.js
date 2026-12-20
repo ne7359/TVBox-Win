@@ -143,9 +143,12 @@ async function launch(media, onEvent, workDir, hls=false, display=null, preferen
     // the gateway rewriter so they cannot be forwarded to unrelated hosts.
     if(transport.socketPath(raw) || raw.username || raw.password) throw Error('Internal playlist');
     const fields=JSON.parse(u.searchParams.get('headers')||'{}');
-    if(Object.keys(fields).some(k=>!['user-agent','referer','origin'].includes(k.toLowerCase())))
+    if(Object.keys(fields).some(k=>!['user-agent','referer','origin','accept','accept-language','cache-control','pragma','dnt','x-requested-with'].includes(k.toLowerCase())))
       throw Error('Header-dependent playlist');
     playlist={url:raw.href,headers:Object.entries(fields).map(([k,v])=>k+': '+v)};
+    // 系统代理环境把代理传给 mpv 直连清单/分片，不再被迫走 Chromium。
+    const plan=require('./gateway/outbound').nativeHlsPlan(raw.hostname);
+    if(plan.proxy) playlist.proxy=plan.proxy;
     if(playlist.headers.some(h=>/[\r\n\0]/.test(h))) throw Error('Invalid playlist header');
   }
   const source=transport.GATEWAY+'/api/stream/continuous'+u.search;

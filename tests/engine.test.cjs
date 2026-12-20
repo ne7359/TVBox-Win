@@ -6,6 +6,7 @@ test('自动模式保留 MPV 优先级，私有播放列表由兼容播放器解
   const pick=overrides=>chooseEngine({native:true,preference:'auto',hls:true,media:'https://video.invalid/test.m3u8',...overrides});
   assert.equal(pick({headers:{Referer:'ok'}}),'mpv');
   assert.equal(pick({headers:{Authorization:'private'}}),'browser');
+  assert.equal(pick({headers:{'Accept-Language':'zh-CN','Cache-Control':'no-cache'}}),'mpv');
   assert.equal(pick({headers:{Cookie:'private'},preference:'mpv'}),'browser');
   assert.equal(pick({media:'http://tvbox-engine.invalid/playlist'}),'browser');
   assert.equal(pick({hls:false,headers:{Cookie:'private'}}),'mpv');

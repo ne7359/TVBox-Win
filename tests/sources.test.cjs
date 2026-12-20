@@ -781,6 +781,20 @@ test('审计回归：Jpys/Douban2/AppV7站名/OttLive直播/PQ规则/两字站�
   assert.equal(resolveSiteEngine(site('一起 • APP', 'csp_AppYQK')).engine, 'drpy');
   assert.equal(resolveSiteEngine(site('苹果┃秒播', 'csp_WexAiPingGuoGuard')).engine, 'drpy');
   assert.equal(resolveSiteEngine(site('呦呦 • DJ', 'csp_Djuu')).engine, 'drpy');
+  // JustLive 等直播类 jar：ext 无后缀地址/多地址/JSON 形态都走直播引擎
+  const jl = resolveSiteEngine(site('JustLive', 'csp_JustLive', 'https://live.example/list'));
+  assert.equal(jl.engine, 'live'); assert.equal(jl.liveUrl, 'https://live.example/list');
+  const jl2 = resolveSiteEngine(site('直播', 'csp_JustLiveGuard',
+    '["https://a.example/tv.txt","https://b.example/tv.m3u"]'));
+  assert.equal(jl2.engine, 'live'); assert.deepEqual(jl2.liveUrls,
+    ['https://a.example/tv.txt', 'https://b.example/tv.m3u']);
+  const jl3 = resolveSiteEngine(site('直播', 'csp_HBJustLiveCAT',
+    { urls: [{ name: '甲', url: 'https://a.example/live' }] }));
+  assert.equal(jl3.engine, 'live');
+  // 无 ext/加密 ext 提不出列表地址：接后端直播转点播，不再显示锁
+  assert.equal(resolveSiteEngine(site('JustLive', 'csp_JustLive', 'aGVsbG8=')).alias, 'livetovod');
+  assert.equal(resolveSiteEngine(site('JustLive', 'csp_JustLive')).alias, 'livetovod');
+  assert.notEqual(resolveSiteEngine(site('某站', 'csp_SomeApp', 'https://a.example/list')).engine, 'live');
 });
 
 test('AppGet/getapp 引擎：主机发现 txt 解析后走 CMS，加密 ext 仍不支持', async t => {
@@ -827,4 +841,88 @@ test('AppGet/getapp 引擎：主机发现 txt 解析后走 CMS，加密 ext 仍�
   // 发现文件失效时优雅报错
   const dead = { name: '失效站', type: 3, api: 'csp_AppGet', ext: { site: base + '/missing.txt', dataKey: 'k'.repeat(16) } };
   await assert.rejects(appgetEngineCall({}, dead, 'home', {}), /AppGet/);
+});
+
+
+test('1.8.7 站点补齐：独播/闪电/嘀嗒/盘他/雷鲸/彼心/Qupans 均可播', () => {
+  const { resolveSiteEngine } = require('../lib/ext-source-engine')._internal;
+  const site = (name, api, ext) => ({ name, api, type: 3, ext });
+  // 独播/闪电：剥 Wex/Ai/Guard 后映射内置后端站（HLS 走 1.8.6 libmpv 路径）
+  assert.equal(resolveSiteEngine(site('💥独播┃秒播💥', 'csp_WexAiDuBoKuGuard')).alias, 'wexDuBoKu');
+  assert.equal(resolveSiteEngine(site('💥闪电┃秒播💥', 'csp_WexAiYueYueGuard')).alias, 'wexYueYue');
+  // 嘀嗒影视：ext.site 专用适配
+  assert.equal(resolveSiteEngine(site('嘀嗒影视', 'csp_Dida',
+    { site: ['https://www.didahd.xyz/'] })).engine, 'dida');
+  // 盘他/雷鲸：语料同站（盘Ta/雷鲸小站）
+  const pt = resolveSiteEngine(site('盘他|139Pan', 'csp_PanTa', {}));
+  assert.equal(pt.engine, 'drpy'); assert.match(pt.drpy.file, /盘Ta/);
+  const lj = resolveSiteEngine(site('雷鲸|189Pan', 'csp_LeiJing', {}));
+  assert.equal(lj.engine, 'drpy'); assert.match(lj.drpy.file, /雷鲸小站/);
+  // 彼心/Qupans 盘搜类：内置网盘聚合/PanSoo
+  assert.equal(resolveSiteEngine(site('彼心|139Pan', 'csp_BiXin', {})).alias, 'jutou');
+  assert.equal(resolveSiteEngine(site('Qupans|Pan', 'csp_Qupans', {})).engine, 'pansoo');
+  // 打工人/在线之家：MacCMS HTML 站，类名默认域名（多域名逐个试）
+  const dgr = resolveSiteEngine(site('打工人电影', 'csp_DaGongRen'));
+  assert.equal(dgr.engine, 'dida'); assert.match(dgr.maccmsBases[0], /dagongren/);
+  const zx = resolveSiteEngine(site('在线之家', 'csp_Zxzj', {}));
+  assert.equal(zx.engine, 'dida'); assert.match(zx.maccmsBases[0], /zxzj/);
+});
+
+test('嘀嗒影视 MacCMS HTML 解析：分类/列表/详情选集/播放地址', () => {
+  const { _didaParse } = require('../lib/sources/adapters');
+  const base = 'https://www.didahd.xyz';
+  const home = `<nav><a href="/vodtype/1.html">电影</a><a href="/vodtype/2.html">电视剧</a></nav>
+    <a href="/voddetail/123.html" title="演示片"><img data-src="/up/1.jpg" alt="演示片"></a>
+    <a href="/index.php/vod/detail/id/124.html"><img src="https://img.example/2.jpg" alt="第二部"></a>`;
+  const parsed = _didaParse.didaParseList(home, base);
+  assert.deepEqual(parsed.class, [{ type_id: '1', type_name: '电影' }, { type_id: '2', type_name: '电视剧' }]);
+  assert.equal(parsed.list[0].vod_name, '演示片');
+  assert.equal(parsed.list[0].vod_pic, base + '/up/1.jpg');
+  assert.equal(parsed.list[1].vod_id, '124');
+  const detail = `<h1>演示片</h1><img src="/up/1.jpg">
+    <a href="/vodplay/123-1-1.html">第1集</a><a href="/vodplay/123-1-2.html">第2集</a>
+    <a href="/vodplay/123-2-1.html">第1集</a>`;
+  const item = _didaParse.didaParseDetail(detail, base, '123');
+  assert.equal(item.vod_name, '演示片');
+  assert.equal(item.vod_play_from, '线路1$$$线路2');
+  assert.match(item.vod_play_url, /第1集\$https:\/\/www\.didahd\.xyz\/vodplay\/123-1-1\.html/);
+  const play = `<script>var player_aaaa={"url":"https:\\/\\/cdn.example\\/1.m3u8","encrypt":0}</script>`;
+  assert.equal(_didaParse.didaParsePlay(play), 'https://cdn.example/1.m3u8');
+  const enc = `<script>var player_aaaa={"url":"${Buffer.from(encodeURIComponent('https://cdn.example/2.m3u8')).toString('base64')}","encrypt":2}</script>`;
+  assert.equal(_didaParse.didaParsePlay(enc), 'https://cdn.example/2.m3u8');
+  // 打工人形态：/list/ 分类、/play/{id}.html 卡片、/play/{id}-{sid}-{nid}.html 选集
+  const dgrHome = `<a href="/list/1.html">电影</a><a href="/play/88.html" title="工地片"><img src="/p.jpg"></a>`;
+  const dgrParsed = _didaParse.didaParseList(dgrHome, 'https://dagongren1.com');
+  assert.deepEqual(dgrParsed.class, [{ type_id: '1', type_name: '电影' }]);
+  assert.equal(dgrParsed.list[0].vod_id, '88');
+  const dgrItem = _didaParse.didaParseDetail(
+    '<h1>工地片</h1><a href="/play/88-1-1.html">第1集</a>', 'https://dagongren1.com', '88');
+  assert.match(dgrItem.vod_play_url, /play\/88-1-1\.html/);
+});
+
+
+test('1.8.7 成人站补齐：PornHub 适配 + 语料 [密] 源类名映射与 ext.host 覆盖', () => {
+  const { resolveSiteEngine } = require('../lib/ext-source-engine')._internal;
+  const { _didaParse } = require('../lib/sources/adapters');
+  const site = (name, api, ext) => ({ name, api, type: 3, ext });
+  const ph = resolveSiteEngine(site('成人|PornHub', 'csp_PornHub', { host: 'https://cn.pornhub.com' }));
+  assert.equal(ph.engine, 'pornhub'); assert.equal(ph.maccmsBases[0], 'https://cn.pornhub.com');
+  for (const [name, api, host, file] of [
+    ['成人|18av', 'csp_Av18', 'https://18av.mm-cg.com', /18av/],
+    ['成人|麻豆社', 'csp_MaDou', 'https://madou.club', /麻豆社/],
+    ['成人|黑料不打烊', 'csp_HeiLiao', 'https://hl.example.com', /黑料不打烊/],
+    ['成人|草榴社区', 'csp_CaoLiu', 'https://cl.example.com', /草榴社区/]
+  ]) {
+    const r = resolveSiteEngine(site(name, api, { host }));
+    assert.equal(r.engine, 'drpy', name);
+    assert.match(r.drpy.file, file, name);
+    assert.equal(r.drpy.hostOverride, host, name);
+  }
+  // PornHub 列表/播放解析夹具
+  const list = _didaParse.phParseList(
+    '<a href="/view_video.php?viewkey=abc123" title="演示"><img data-src="https://img.example/1.jpg"></a>',
+    'https://cn.pornhub.com');
+  assert.equal(list[0].vod_id, 'abc123'); assert.equal(list[0].vod_name, '演示');
+  const play = 'var flashvars_1 = {"mediaDefinitions":[{"quality":"480","videoUrl":"https://cdn.example/480.m3u8"},{"quality":"720","videoUrl":"https://cdn.example/720.m3u8"}]};';
+  assert.equal(_didaParse.phParsePlay(play), 'https://cdn.example/720.m3u8');
 });

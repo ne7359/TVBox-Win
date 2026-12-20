@@ -5,13 +5,14 @@ import { openBrowser } from './browser.js';
 export function chooseEngine({preference, native, hls, media, headers, recovery}) {
   if (!native || preference==='browser' || recovery?.browser) return 'browser';
   if (hls) {
-    // Mirror the main process allowlist. Playlists with private headers must
-    // stay in the gateway, including redirects and relative segment URLs.
+    // Mirror the main process allowlist. Benign headers go to libmpv via
+    // http-header-fields; private ones (Cookie/Authorization/token) must
+    // stay in the gateway so they cannot leak to segment/key hosts.
     try {
       const url=new URL(media);
       if (!/^https?:$/.test(url.protocol) || url.username || url.password ||
           ['tvbox-engine.invalid','tvbox-gateway.invalid'].includes(url.hostname) ||
-          Object.keys(headers||{}).some(k=>!['user-agent','referer','origin'].includes(k.toLowerCase())))
+          Object.keys(headers||{}).some(k=>!['user-agent','referer','origin','accept','accept-language','cache-control','pragma','dnt','x-requested-with'].includes(k.toLowerCase())))
         return 'browser';
     } catch { return 'browser'; }
   }

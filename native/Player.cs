@@ -204,6 +204,7 @@ internal static class Player {
     sealed class Playlist {
         public string url {get;set;}
         public string[] headers {get;set;}
+        public string proxy {get;set;}
     }
     static void Run(string pipe, bool hls, bool shared) {
         var playlist=hls ? json.Deserialize<Playlist>(Console.ReadLine()) : null;
@@ -219,6 +220,7 @@ internal static class Player {
             Option("demuxer-lavf-format","hls");
             Option("network-timeout","15");
             Option("demuxer-lavf-o","protocol_whitelist=[http,https,tls,tcp,crypto,data]");
+            if(!String.IsNullOrEmpty(playlist.proxy)) Option("http-proxy",playlist.proxy);
             if(playlist.headers.Length>0)
                 Option("http-header-fields",String.Join(",",Array.ConvertAll(playlist.headers,s=>s.Replace(",","\\,"))));
         }

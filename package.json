@@ -1,0 +1,139 @@
+{
+  "name": "tvbox-win",
+  "productName": "QTM影视",
+  "version": "1.8.7",
+  "description": "QTM影视：TVBox 影视聚合桌面版（Electron + libmpv 双内核 · 内部管道通信，独立 exe 单文件运行）",
+  "main": "main/main.js",
+  "author": "QTM影视",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "check:engine": "node scripts/patch-engine.cjs --check",
+    "patch:engine": "node scripts/patch-engine.cjs",
+    "build:native": "node scripts/build-native.cjs",
+    "prestart": "npm run build:native",
+    "predist": "npm run check:engine && npm run build:native",
+    "prerelease": "npm run check:engine && npm run build:native",
+    "pretest:media": "npm run build:native",
+    "start": "electron .",
+    "test": "node --test tests/*.test.cjs && node scripts/smoke.js && node scripts/smoke.js desktop",
+    "test:smoke": "node scripts/smoke.js",
+    "test:media": "node tests/media.cjs",
+    "dist": "electron-builder --win nsis --x64 && node scripts/build-portable.js",
+    "release": "electron-builder --win nsis --x64 --publish always && node scripts/build-portable.js --publish always",
+    "dist:mac": "electron-builder --mac dmg zip --arm64 --publish never",
+    "dist:mac:intel": "electron-builder --mac dmg zip --x64 --publish never"
+  },
+  "devDependencies": {
+    "electron": "^45.2.1",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "com.tvbox.win",
+    "productName": "QTM影视",
+    "directories": {
+      "output": "dist"
+    },
+    "asar": true,
+    "asarUnpack": [
+      "backend/**",
+      "lib/**",
+      "tools/**",
+      "node_modules/@koromix/koffi-win32-x64/**",
+      "node_modules/@koromix/koffi-darwin-arm64/**",
+      "node_modules/@koromix/koffi-darwin-x64/**"
+    ],
+    "files": [
+      "main/**",
+      "native/*.cs",
+      "scripts/build-native.cjs",
+      "renderer/**",
+      "backend/**",
+      "lib/**",
+      "drpy-corpus/**",
+      "data/**",
+      "package.json",
+      "tools/**",
+      "native-mac/**",
+      "scripts/download-iina-dylibs.cjs"
+    ],
+    "compression": "maximum",
+    "publish": {
+      "provider": "github",
+      "owner": "ne7359",
+      "repo": "TVBox-Win",
+      "releaseType": "release"
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "renderer/assets/icon.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowElevation": true,
+      "allowToChangeInstallationDirectory": true,
+      "artifactName": "QTM-Setup.exe",
+      "deleteAppDataOnUninstall": false,
+      "differentialPackage": false,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "QTM影视",
+      "include": "build/installer.nsh"
+    },
+    "portable": {
+      "artifactName": "QTM-Portable.exe"
+    },
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "arm64"
+          ]
+        }
+      ],
+      "category": "public.app-category.entertainment",
+      "icon": "renderer/assets/icon-512.png",
+      "artifactName": "QTM-mac-${arch}.${ext}",
+      "identity": null,
+      "extraResources": [
+        {
+          "from": "tools/mpv-mac",
+          "to": "mpv-mac",
+          "filter": [
+            "TVBoxPlayerMac",
+            "lib/*.dylib",
+            "*.txt"
+          ]
+        }
+      ]
+    }
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11",
+    "koffi": "3.5.0",
+    "pyodide": "314.0.8"
+  }
+}

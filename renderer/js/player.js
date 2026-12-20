@@ -408,10 +408,12 @@ async function doSelect(startSeek, { refresh = false, paused = false, fromStart 
   const useHls = isHlsUrl(data.url, data.format);
   let driver = chooseEngine({ preference: S.options.playerEngine, native: !!window.tvboxNative?.mpvOpen,
     hls: useHls, media: data.url, headers: S.curHeader, recovery });
+  S.hlsPlan = null;
   if (useHls && driver === 'mpv' && window.tvboxNative.hlsNeedsGateway) {
-    const viaGateway = await window.tvboxNative.hlsNeedsGateway(new URL(data.url).hostname).catch(() => false);
+    const plan = await window.tvboxNative.hlsNeedsGateway(new URL(data.url).hostname).catch(() => null);
     if (gen !== S.gen || playbackListeners.signal.aborted) return;
-    if (viaGateway) driver = 'browser';
+    S.hlsPlan = plan && typeof plan === 'object' ? plan : null;
+    if (plan === true || S.hlsPlan?.mode === 'gateway') driver = 'browser';
   }
   mountStream(gen, startSeek, useHls, data.subs, paused, driver, recovery);
 }
@@ -501,7 +503,9 @@ function mountStream(gen, startSeek, useHls, extSubs, paused, driver, recovery) 
   // 内核选择落诊断日志：HEVC 等解码失败时看 play-debug.log 这行，
   // 能分清是走了 Chromium（设置/私有 HLS 头）还是 libmpv 本身失败。
   logDiag({event:'engine_select',kind:driver,reason:preference||'auto',
-    stage:useHls?'hls':'direct'});
+    stage:useHls?'hls':'direct',
+    headers:Object.keys(S.curHeader||{}).map(k=>k.toLowerCase()).join(',')||undefined,
+    plan:S.hlsPlan ? (S.hlsPlan.proxy?'proxy':S.hlsPlan.tun?'tun':S.hlsPlan.mode) : undefined});
   if (recovery?.software) S.options={...S.options,videoDecoder:'software'};
   S.disableSharedTexture=!!recovery?.texture;
   function nativeError(reason) {

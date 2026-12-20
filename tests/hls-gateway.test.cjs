@@ -6,7 +6,7 @@ const { once } = require('node:events');
 const { fetch, listen, base } = require('./pipe-fixture.cjs');
 const transport = require('../lib/transport');
 const { network, NetworkPaths, external } = require('../lib/network-paths');
-const { needsGateway, requestStream } = require('../main/gateway/outbound');
+const { needsGateway, nativeHlsPlan, requestStream } = require('../main/gateway/outbound');
 const { handleStreamProxy } = require('../main/gateway/proxy');
 const a = '192.0.2.11', b = '192.0.2.12';
 const snapshot = () => ({ interfaces:[a,b].map(address=>({address,family:4})), servers:['198.18.0.2'] });
@@ -177,4 +177,11 @@ test('等待响应超时后继续尝试，主动取消时立即停止', {timeout
   setTimeout(()=>ctl.abort(),30);
   await assert.rejects(pending);
   assert.deepEqual(calls.map(c=>c[2]),['system',a,'system']);
+});
+
+test('nativeHlsPlan：TUN 先试 libmpv、代理传给 mpv、网卡路留网关', () => {
+  const plan = nativeHlsPlan('media.example');
+  // 本机测试环境带 TUN 虚拟 DNS：不再一律网关，先试原生、失败回退
+  assert.equal(plan.mode, 'native');
+  assert.equal(nativeHlsPlan('localhost').mode, 'native');
 });

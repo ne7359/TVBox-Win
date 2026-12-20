@@ -708,7 +708,7 @@ appProtocol.handleApp(ipcMain,'app:pin', e => {
 });
 appProtocol.handleApp(ipcMain,'app:player-count', () => playerWindows().length);
 appProtocol.handleApp(ipcMain,'app:hls-needs-gateway', (_e, hostname) =>
-  require('./gateway/outbound').needsGateway(hostname));
+  require('./gateway/outbound').nativeHlsPlan(hostname));
 
 // ---------- 生命周期 ----------
 let desktopStarted=false;

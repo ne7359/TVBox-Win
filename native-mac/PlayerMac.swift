@@ -563,6 +563,7 @@ final class Host {
     func run() throws {
         var playlistURL: String?
         var playlistHeaders: [String] = []
+        var playlistProxy: String?
         if hls {
             guard let line = lines.nextLine(),
                   let obj = try? JSONSerialization.jsonObject(with: Data(line.utf8)),
@@ -572,6 +573,7 @@ final class Host {
             }
             playlistURL = url
             playlistHeaders = (dict["headers"] as? [String]) ?? []
+            playlistProxy = dict["proxy"] as? String
         }
         guard let created = mpv_create() else { throw HostError(message: "mpv_create") }
         mpv = created
@@ -586,6 +588,9 @@ final class Host {
             try option("network-timeout", "15")
             try option("demuxer-lavf-o",
                        "protocol_whitelist=[http,https,tls,tcp,crypto,data]")
+            if let proxy = playlistProxy, !proxy.isEmpty {
+                try option("http-proxy", proxy)
+            }
             if !playlistHeaders.isEmpty {
                 let joined = playlistHeaders
                     .map { $0.replacingOccurrences(of: ",", with: "\\,") }

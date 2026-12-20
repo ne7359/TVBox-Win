@@ -11,6 +11,19 @@ function needsGateway(hostname) {
   return network.fake || first.kind !== 'system';
 }
 
+// HLS 走 libmpv 还是网关(Chromium)：
+// - 首选路是系统代理：把代理地址传给 mpv(http-proxy)，仍走 libmpv；
+// - 只有 TUN 虚拟地址(fake-ip)：先试 libmpv 直连(TUN 会接管路由)，
+//   失败由播放器恢复链自动回退 Chromium，不再一律判网关；
+// - 首选路是指定网卡(学到的换路)：mpv 无法绑网卡，留网关。
+function nativeHlsPlan(hostname) {
+  if (typeof hostname !== 'string' || !external(hostname)) return { mode: 'native' };
+  const [first] = network.plan(hostname);
+  if (first.kind === 'proxy') return { mode: 'native', proxy: first.id };
+  if (first.kind === 'interface') return { mode: 'gateway', reason: 'interface' };
+  return { mode: 'native', tun: !!network.fake };
+}
+
 async function readPlaylist(response) {
   const chunks = [];
   let size = 0;
@@ -83,4 +96,4 @@ async function requestStream(target, options, { group, kind, tag }, paths = netw
   }
 }
 
-module.exports = { needsGateway, requestStream };
+module.exports = { needsGateway, nativeHlsPlan, requestStream };
