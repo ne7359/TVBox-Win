@@ -822,7 +822,7 @@ test('AppGet/getapp 引擎：主机发现 txt 解析后走 CMS，加密 ext 仍�
     { name: '茉莉 • APP', type: 3, api: 'csp_AppGet', ext: { site: base + '/9.txt', dataKey: 'k'.repeat(16), dataIv: 'k'.repeat(16), ua: 'ExoPlayerLib/2.18.1' } }
   ];
   for (const site of forms) {
-    assert.equal(resolveSiteEngine(site).engine, 'appget', site.name);
+    assert.equal(resolveSiteEngine(site).engine, site.ext && site.ext.dataKey ? 'appqi' : 'appget', site.name); // dataKey 形态走真协议 appqi(getappapi)
     const home = await appgetEngineCall({}, site, 'home', {});
     assert.equal(home.class[0].type_name, '电影', site.name);
     assert.equal(home.list[0].vod_name, '演示片', site.name);

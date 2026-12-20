@@ -1,5 +1,11 @@
 # 更新日志
 
+## v1.8.8（QTM影视，2026-12-20）
+
+- **带锁站点批量补齐（127 站解锁 97）**。新增 AppDrama/AppDrama2 引擎（RSA+AES protobuf 协议，ext 密钥直签，zone 换钥失败非致命）、AppQi 引擎（AES-CBC + box_config 搜索名，AppGet 带 dataKey 形态同走此协议）、摸鱼 bridge 引擎（NiuLai/App88/AppUn/AppGhg/App3Q 按站名映射 site 码，代发请求做内网/媒体地址安全校验）。
+- **映射补齐**。八种网盘组件站接「我的网盘」、片单接豆瓣、茉莉/KTV/粤迷接语料同站、壁纸库接语料；盘搜/音乐/秒播/4K/动漫等类别等价映射一批。
+- **仍带锁 30 站**：急救教学/养生/应用市场等非影视、盘分享站（PanWebShare/Duopan/Pomo 等待专用适配）、加密 ext 无 site 码映射的 bridge 站 6 个、AppGet 加密 ext 2 站、AppTe/AppFox/YunDuo、本地视频/文件浏览/媒体库。
+
 ## v1.8.7（QTM影视，2026-12-20）
 
 - **站点补齐**。独播┃秒播/闪电┃秒播确认映射内置后端站（wexDuBoKu/wexYueYue，HLS 走 1.8.6 libmpv 路径）；嘀嗒影视（csp_Dida）新增专用适配：优先标准 CMS 接口、无接口时按 MacCMS 页面结构解析分类/列表/选集/播放地址；盘他|139Pan、雷鲸|189Pan 接语料同站（盘Ta/雷鲸小站）；彼心|139Pan 接内置网盘聚合搜索、Qupans|Pan 接 PanSoo 盘搜；打工人电影/在线之家同为 MacCMS HTML 站，接同一适配（类名默认域名、多域名逐个试）。
