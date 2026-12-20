@@ -14,4 +14,28 @@
 })
 */
 
-H4sIAAAAAAAAA3WRMU8bMRTH936KU4acFMFdQkVAF2WgFKlIrRrpyHx6cd6d3djxxfZFDRUSG0tbsbRdmFhgYWMAPk8IfIz67hzahTdY8u/933v2+89Bearg6PW9b288G4YZjpHnd3Zh7m9UiMtMWkKNyXUUhmUmEGKTZAGRIkxhzoicBvZweiq1eVX/ohE4VNzKwmMaOli8AELZFDUmnGkTAudhusghw4AawZ1YIyhC//UYm6RGlb7VerUERuUHt2o0KxiZxBWPvLZ7G8IYlY7cRsrwhxrV5l6GU+PbeZ8+vzv8eJAM91zjMhr7Uk4YNiKvcRTvz4EX2M9GvcGHQXwQx4fv+/BltrM9M8Sk3WKiVUexEW6ZDt3pNqomJxvOAIGysAvcbrfdgwgHrZMpiNKY5d3N6vfZ482fx/tf/v/5ensdx3IOiyQHpW2NUQU6K+F4YUVrY5lgdlC3vq1+Xj//OLfZlkuPZVGtKgWuXf3y7vTp4cpqgtya3KNvPWg2j/Cr6TGRNZtakV4g0KxhnacKU9dy+fC9rl/PWJ1fPN1eOnDyF89U8ZuOAgAA
+var rule = {
+    title: '18av',
+    logo: 'https://18av.mm-cg.com/favicon.ico',
+    host: 'https://18av.mm-cg.com',
+    homeUrl: '/zh/',
+    url: '/zh/chinese_list/all/fypage.html',
+    searchUrl: '/zh/dt_search/all/**/fypage.html',
+    searchable: 2,
+    quickSearch: 0,
+    headers: {
+        'User-Agent': 'MOBILE_UA',
+        "Cookie": "TSCvalue=gb;PHPSESSID=ajq75qtctf6uksr1ribe2t1h76"
+    },
+    timeout: 5000,
+    class_name: '中文字幕',
+    class_url: '1',
+    play_parse: true,
+    lazy: '',
+    limit: 6,
+    推荐: '*',
+    double: false,
+    一级: '.post;h3 a&&Text;img&&src;.meta&&Text;h3 a&&href',
+    二级: '*',
+    搜索: '*',
+}
