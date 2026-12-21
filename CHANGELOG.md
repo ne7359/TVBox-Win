@@ -1,5 +1,17 @@
 # 更新日志
 
+## v1.9.0（QTM影视，2026-12-21）
+
+- **CatVodSpider 全对照补齐**。自建 JAR 爬虫仓库 spider 包 43 个类与桌面映射表逐一对照：35 个真爬虫类此前已映射 25 个，本次补齐剩余 10 个——55影视（csp_W55Movie）为 MacCMS 站，登记 MacCMS 适配（源码默认域名 55flix.com）；夸克吧（csp_KuaKeBa）接语料夸克社类别等价；Mogg 网盘资源站接木偶类别等价；百度/夸克/天翼/UC/移动云盘分享组件类与 Cloud 基类接「我的网盘」；Introduce 公告/网盘 cookie 设置页接配置中心。对照后该仓库全部真爬虫类均有桌面映射。
+- **工具类防御性登记**。其余 8 个类（BaiduDrive/Pan123Api/QuarkApi/TianyiApi/UCApi/YunDrive/Proxy/SimpleCookieJar）不继承 Spider、不是站点，正常不会出现在配置里；一并登记到对应网盘/配置入口，万一配置误引也不带锁。
+- **源配置缓存版本号升至 4**，旧缓存锁标记不残留。
+
+## v1.8.9（QTM影视，2026-12-21）
+
+- **CatVodSpider 带锁清单补齐（12 站解锁）**。对照自建 JAR 爬虫仓库源码逐站处理：异世界动漫（csp_Ysj）/七喜影视（csp_QxiTv）为标准 MacCMS HTML 站，登记进 MacCMS 适配（CMS 接口优先、HTML 解析兜底，类名默认域名）；云盘吧/奇乐搜/天翼搜索盘搜类接真 PanSoo 适配；金牌另一类名 csp_Glod 与 csp_Jpys 同站接文采。
+- **类别等价**。瓜瓜（csp_NG 接口签名盐在 JAR 内）接瓜子；厂长影视/低端影视（WordPress 站，搜索人机验证、播放 AES 混淆）接 libvio/片库；Local 本地文件接「我的网盘」、Market 应用市场与 cookie 设置接配置中心（桌面已有对应功能入口）。
+- **源配置缓存版本号升至 3**，旧缓存锁标记不残留。
+
 ## v1.8.8（QTM影视，2026-12-20）
 
 - **带锁站点批量补齐（127 站解锁 97）**。新增 AppDrama/AppDrama2 引擎（RSA+AES protobuf 协议，ext 密钥直签，zone 换钥失败非致命）、AppQi 引擎（AES-CBC + box_config 搜索名，AppGet 带 dataKey 形态同走此协议）、摸鱼 bridge 引擎（NiuLai/App88/AppUn/AppGhg/App3Q 按站名映射 site 码，代发请求做内网/媒体地址安全校验）。

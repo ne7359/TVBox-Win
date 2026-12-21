@@ -926,3 +926,59 @@ test('1.8.7 成人站补齐：PornHub 适配 + 语料 [密] 源类名映射与 e
   const play = 'var flashvars_1 = {"mediaDefinitions":[{"quality":"480","videoUrl":"https://cdn.example/480.m3u8"},{"quality":"720","videoUrl":"https://cdn.example/720.m3u8"}]};';
   assert.equal(_didaParse.phParsePlay(play), 'https://cdn.example/720.m3u8');
 });
+
+test('1.8.9 站点补齐：CatVodSpider 带锁清单 12 站均解锁', () => {
+  const { resolveSiteEngine } = require('../lib/ext-source-engine')._internal;
+  const site = (name, api, ext) => ({ name, api, type: 3, ext });
+  // 金牌另一类名 Glod 与 Jpys 同站→文采；瓜瓜 NG 签名盐在 JAR 内→瓜子类别等价
+  assert.equal(resolveSiteEngine(site('金牌 | 影视', 'csp_Glod', {})).alias, 'wencai');
+  assert.equal(resolveSiteEngine(site('瓜瓜', 'csp_NG', {})).alias, 'guazi');
+  // 厂长/低端 WordPress 站（人机验证/AES 混淆）→类别等价
+  assert.equal(resolveSiteEngine(site('厂长影视', 'csp_ChangZhang', 'https://www.czzy.site/')).alias, 'libvio');
+  assert.equal(resolveSiteEngine(site('低端影视', 'csp_Ddrk', { site: 'https://ddys.info/' })).alias, 'pianku');
+  // 异世界动漫/七喜影视标准 MacCMS HTML 站→dida 真适配（类名默认域名）
+  const ysj = resolveSiteEngine(site('异世界动漫(不稳定)', 'csp_Ysj'));
+  assert.equal(ysj.engine, 'dida'); assert.match(ysj.maccmsBases[0], /dmmiku/);
+  const qx = resolveSiteEngine(site('七喜影视', 'csp_QxiTv', {}));
+  assert.equal(qx.engine, 'dida'); assert.match(qx.maccmsBases[0], /7xi/);
+  // 云盘吧/奇乐搜/天翼搜索盘搜类→真 PanSoo 适配
+  for (const [n, a] of [['云盘吧', 'csp_YunPanBa'], ['奇乐搜┃搜索', 'csp_QiLeSo'], ['天翼┃搜索', 'csp_TianYiSo']]) {
+    assert.equal(resolveSiteEngine(site(n, a)).engine, 'pansoo', n);
+  }
+  // 功能类：Local→我的网盘、Market/Cookie 设置→配置中心（桌面已有对应功能）
+  assert.equal(resolveSiteEngine(site('Local', 'csp_Local')).alias, 'mypan');
+  assert.equal(resolveSiteEngine(site('Market', 'csp_Market', './market.json')).alias, 'baseset');
+  assert.equal(resolveSiteEngine(site('cookie设置', 'csp_Cookie')).alias, 'baseset');
+});
+
+test('1.9.0 CatVodSpider 全对照：43 类全部有映射（35 真爬虫 + 8 工具类）', () => {
+  const { resolveSiteEngine } = require('../lib/ext-source-engine')._internal;
+  const site = (name, api, ext) => ({ name, api, type: 3, ext });
+  // 本次补齐的 10 个真爬虫类
+  const w55 = resolveSiteEngine(site('55影视', 'csp_W55Movie', {}));
+  assert.equal(w55.engine, 'dida'); assert.match(w55.maccmsBases[0], /55flix/);
+  const kkb = resolveSiteEngine(site('夸克吧', 'csp_KuaKeBa', {}));
+  assert.equal(kkb.engine, 'drpy'); assert.match(kkb.drpy.file, /夸克社/);
+  assert.equal(resolveSiteEngine(site('Mogg', 'csp_Mogg', {})).alias, 'muou');
+  for (const c of ['BaiDuPan', 'Quark', 'TianYi', 'UC', 'YiDongYun', 'Cloud']) {
+    assert.equal(resolveSiteEngine(site(c, 'csp_' + c, {})).alias, 'mypan', c);
+  }
+  assert.equal(resolveSiteEngine(site('Introduce', 'csp_Introduce', {})).alias, 'baseset');
+  // 8 个非爬虫工具类防御性登记：误引也不带锁
+  for (const c of ['BaiduDrive', 'Pan123Api', 'QuarkApi', 'TianyiApi', 'UCApi', 'YunDrive']) {
+    assert.equal(resolveSiteEngine(site(c, 'csp_' + c, {})).alias, 'mypan', c);
+  }
+  for (const c of ['Proxy', 'SimpleCookieJar']) {
+    assert.equal(resolveSiteEngine(site(c, 'csp_' + c, {})).alias, 'baseset', c);
+  }
+  // 全对照清单：仓库 spider 包 43 个类逐一判定均不带锁
+  const all43 = ('Av18 BaiDuPan BaiduDrive ChangZhang Cloud Ddrk Douban Glod HeiLiao Ikanbot ' +
+    'Introduce Jianpian KuaKeBa Libvio Local MaDou Market Mogg NG Pan123 Pan123Api PornHub ' +
+    'Proxy Push QiLeSo Quark QuarkApi QxiTv SeedHub SimpleCookieJar TianYi TianYiSo TianyiApi ' +
+    'UC UCApi W55Movie Wogg Xb6v YiDongYun Ysj YunDrive YunPanBa Zxzj').split(' ');
+  assert.equal(all43.length, 43);
+  for (const c of all43) {
+    const r = resolveSiteEngine(site(c, 'csp_' + c, {}));
+    assert.equal(r.ok, true, c + ' 应有映射，实际: ' + (r.reason || r.engine));
+  }
+});
