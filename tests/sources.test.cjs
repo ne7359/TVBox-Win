@@ -982,3 +982,36 @@ test('1.9.0 CatVodSpider 全对照：43 类全部有映射（35 真爬虫 + 8 �
     assert.equal(r.ok, true, c + ' 应有映射，实际: ' + (r.reason || r.engine));
   }
 });
+
+test('1.9.1 新版6v走语料同站，木偶/玩偶映射不变', () => {
+  const { resolveSiteEngine } = require('../lib/ext-source-engine')._internal;
+  for (const site of [
+    { name: '新版6v视频', type: 3, api: 'csp_Xb6v' },
+    { name: '新版6v视频', type: 3, api: 'csp_New6v' },
+    { name: '新版6v', type: 3, api: 'csp_Unknown6v' }
+  ]) {
+    const r = resolveSiteEngine(site, 'https://example.test/config');
+    assert.equal(r.engine, 'drpy', site.api);
+    assert.match(r.drpy.file, /6V新版/, site.api);
+  }
+  assert.equal(resolveSiteEngine({ name: '木偶哥哥', type: 3, api: 'csp_Wogg' }).alias, 'muou');
+  assert.equal(resolveSiteEngine({ name: 'Mogg', type: 3, api: 'csp_Mogg', ext: {} }).alias, 'muou');
+});
+
+test('1.9.1 选集为未解析网盘分享时展开为可播线路，失败带回分享链接', async () => {
+  const { expandAliShares } = require('../lib/ext-source-engine')._internal;
+  const quark = 'https://pan.quark.cn/s/Fixture123';
+  const detail = { list: [{ vod_play_from: '道长磁力$$$夸克网盘$$$道长在线一',
+    vod_play_url: '正片$magnet:?xt=urn:btih:abc$$$夸克分享$' + quark + '$$$第01集$https://example.test/play/1' }] };
+  const result = await expandAliShares(detail, async (site, action, body) => {
+    assert.deepEqual([site._alias, action, body.id], ['push', 'detail', [quark]]);
+    return { list: [{ vod_play_from: '夸克原画', vod_play_url: '第01集$quark-ep1' }] };
+  });
+  assert.equal(result.list[0].vod_play_from, '道长磁力$$$道长在线一$$$夸克原画');
+  assert.ok(!result.list[0].vod_play_url.includes(quark));
+  const failed = await expandAliShares(
+    { list: [{ vod_play_from: '夸克网盘', vod_play_url: '夸克分享$' + quark }] },
+    async () => ({ list: [], msg: '分享已失效' }));
+  assert.match(failed.error, /分享已失效/);
+  assert.equal(failed.shareUrl, quark);
+});

@@ -1702,15 +1702,17 @@ async function bootstrap() { window.__bootDone = true;
       if (transientErr) throw new Error(transientErr);
       // 引擎明确错误必须如实透出：原实现把 {error:"九七未返回分享链接…"}
       // 吞成通用「未获取到影片详情」，掩盖了真实原因（实测反馈）
+      const showShareCopy = (shareUrl) => {
+        if (!/^https?:\/\//i.test(shareUrl || '')) return;
+        const copy = $('#btnShareCopy');
+        copy.classList.remove('hidden');
+        copy.onclick = async () => {
+          try { await navigator.clipboard.writeText(shareUrl); toast('分享链接已复制', 'ok'); }
+          catch { toast('复制分享链接失败', 'err'); }
+        };
+      };
       if (data?.error) {
-        if (/^https?:\/\//i.test(data.shareUrl || '')) {
-          const copy = $('#btnShareCopy');
-          copy.classList.remove('hidden');
-          copy.onclick = async () => {
-            try { await navigator.clipboard.writeText(data.shareUrl); toast('分享链接已复制', 'ok'); }
-            catch { toast('复制分享链接失败', 'err'); }
-          };
-        }
+        showShareCopy(data.shareUrl);
         throw new Error(String(data.error));
       }
       const vod = (data.list || [])[0];
@@ -1734,7 +1736,9 @@ async function bootstrap() { window.__bootDone = true;
       }
       if (!S.lines.length) {
         logDiag({ event: 'detail_fail', reason: 'no_media' });
-        return fatal('已获取影片信息，但站点没有返回可播放的选集。请稍后重试或更换站点。');
+        // 站点已说明原因（人机验证/分享解析失败等）时如实透出，并提供复制分享链接
+        showShareCopy(S.vod.shareUrl);
+        return fatal(S.vod.error || '已获取影片信息，但站点没有返回可播放的选集。请稍后重试或更换站点。');
       }
       // 线路优选：已登录网盘的线路排前（哪个网盘的资源用哪个网盘的 cookie），
       // 未知/免登录线路居中，未登录网盘线路殿后；同组内保持站点原始顺序

@@ -51,6 +51,12 @@ async function checkEngine() {
         return res.end('<h1>测试影片</h1><nav>登录</nav><div id="detailDescText">登录后可查看完整网盘链接</div>' +
           (req.url === '/locked' ? locked : ''));
       }
+      if (req.url === '/muou-row' || req.url === '/muou-empty') {
+        res.setHeader('Content-Type','text/html; charset=utf-8');
+        const row = req.url === '/muou-row'
+          ? '<div class="module-row-title"><p>夸克链接 https://pan.quark.cn/s/Fixture123</p></div>' : '';
+        return res.end('<div class="video-info-header"><h1 class="page-title">木偶测试片</h1></div>' + row);
+      }
       handler(req,res);
     });
     return server;
@@ -71,6 +77,16 @@ async function checkEngine() {
     assert.equal(locked.loginProvider,'woniu4k');
     assert.equal(locked.loginRejected,false);
     assert.equal((await detail('/ordinary')).loginRequired,undefined);
+    // 木偶新模板：分享链接在 .module-row-title 文本里；离线解析失败时
+    // 必须带回真实原因与分享链接，而不是只剩无选集的影片信息
+    const muouDetail = async page => (await (await request('/spider/muou/3/detail',
+      send('POST', {id:base+page}))).json()).list[0];
+    const muouRow = await muouDetail('/muou-row');
+    assert.equal(muouRow.vod_name,'木偶测试片');
+    assert.equal(muouRow.shareUrl,'https://pan.quark.cn/s/Fixture123');
+    assert.match(muouRow.error,/解析选集失败/);
+    const muouEmpty = await muouDetail('/muou-empty');
+    assert.match(muouEmpty.error,/未找到网盘分享链接/);
     const config = await (await request('/config')).json();
     assert(config.video.sites.length > 0);
     assert(!Object.hasOwn(config.video, 'danmuSearchUrl'));

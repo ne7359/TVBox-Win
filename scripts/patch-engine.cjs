@@ -73,9 +73,27 @@ const aliPatches = [
   [String.raw`&&(/pan\.quark\.cn\/s\//i.test(t)||/drive\.uc`, String.raw`&&(Be0.ali.test(t)||/pan\.quark\.cn\/s\//i.test(t)||/drive\.uc`]
 ];
 
+// 木偶/玩偶详情：分享链接提取补新模板（.module-row-title），解析失败带回
+// 真实原因与分享链接；片库详情资源接口已启用人机验证时明确报错，
+// 不再返回空列表让播放器只显示「未获取到影片详情」。
+const detailPatches = [
+  ['d=c(".module-row-text").map((v,w)=>c(w).attr("data-clipboard-text")).get();d.length||(d=c(".module-row-info p").map((v,w)=>ds(c(w))).get()),d=d.map(v=>String(v||"").trim()).filter(Boolean),s&&d.reverse();',
+   'd=require("./site-access.cjs").shareLinks(c);s&&d.reverse();'],
+  ['if(!d.length)return m;let y=(await n.detail(l||t,d))?.list?.[0]||{};return{...y,...m,vod_play_from:y.vod_play_from,vod_play_url:y.vod_play_url,vod_content:m.vod_content||y.vod_content}',
+   'let y=d.length?(await n.detail(l||t,d))?.list?.[0]||{}:{};return require("./site-access.cjs").panDetailResult(m,d,y)'],
+  ['function vLt(e){let t=new Set;return e(".module-row-text").each((n,s)=>p2e(t,e(s).attr("data-clipboard-text"))),e(".module-row-info p").each((n,s)=>p2e(t,Bs(e(s)))),e("[data-clipboard-text]").each((n,s)=>p2e(t,e(s).attr("data-clipboard-text"))),[...t].filter(Boolean)}',
+   'function vLt(e){return require("./site-access.cjs").shareLinks(e)}'],
+  ['if(!d.length)return m;let y=(await n.detail(c||t,d))?.list?.[0]||{};return{...y,...m,vod_play_from:y.vod_play_from,vod_play_url:y.vod_play_url,vod_content:m.vod_content||y.vod_content}',
+   'let y=d.length?(await n.detail(c||t,d))?.list?.[0]||{}:{};return require("./site-access.cjs").panDetailResult(m,d,y)'],
+  ['return Pl0({...s,name:l||s.name,pic:d||s.pic},m)}',
+   'let r=Pl0({...s,name:l||s.name,pic:d||s.pic},m);return r.length?r:[{...g0({id:s.detailUrl||t,name:l||s.name,pic:d||s.pic}),error:"片库资源接口已启用人机验证，桌面端暂时无法获取网盘选集，请更换站点或稍后重试"}]}'],
+  ['return d.length?l0(Pl0(m,d)):g0(m)}',
+   'return d.length?l0(Pl0(m,d)):{...g0(m),error:"片库资源接口已启用人机验证，桌面端暂时无法获取网盘选集，请更换站点或稍后重试"}}']
+];
+
 function patchEngine(source) {
   let result = patchBase(source);
-  for (const [before, after] of aliPatches) {
+  for (const [before, after] of [...aliPatches, ...detailPatches]) {
     const oldCount = result.split(before).length - 1;
     const newCount = result.split(after).length - 1;
     if (oldCount + newCount !== 1) throw Error('阿里云盘引擎锚点已变化，请核对 ' + before);

@@ -291,7 +291,7 @@ async function loadActiveSource(opts = {}) {
   // 缓存优先：首次打开或刚切换源时，先用缓存渲染站点列表（含离线兜底）
   // 缓存里的 _ok 锁标记是旧版引擎判定：引擎支持变化后旧缓存会让已能播的站
   // 继续显示锁。缓存带版本号，版本不符直接不用（等新配置加载完再渲染）。
-  const SRC_CACHE_VER = 4;
+  const SRC_CACHE_VER = 5; // 1.9.1: Xb6v 映射改走语料，旧缓存标注失效
   const cachedRaw = store.getSourceCache(url);
   const cached = cachedRaw && cachedRaw.ver === SRC_CACHE_VER ? cachedRaw : null;
   let showedCache = false;
@@ -351,7 +351,7 @@ async function loadActiveSource(opts = {}) {
       if (opts.sitesChanged) {
         // 用户主动停用所有站点时，不能继续从旧缓存恢复列表。
         clearCurrentSource();
-        store.setSourceCache(url, { ver: 3, sites: [], lives, stats });
+        store.setSourceCache(url, { ver: SRC_CACHE_VER, sites: [], lives, stats });
         updateSourcePill();
         spotlight.clear();
       }
@@ -373,7 +373,7 @@ async function loadActiveSource(opts = {}) {
     }
     if (srcStale()) return false;
     applyConfig(sites, lives, stats, warnings, url, Date.now(), false);
-    store.setSourceCache(url, { ver: 3, sites, lives, stats, warnings, updatedAt: Date.now() });
+    store.setSourceCache(url, { ver: SRC_CACHE_VER, sites, lives, stats, warnings, updatedAt: Date.now() });
     logInfo('Source', `已加载源「${src.name || '未命名'}」：${sites.length} 个站点`);
     // 记录更新时间到源条目（设置页/自动更新判定使用）
     if (store.markSourceUpdated(url)) state.sources = store.getSources();
