@@ -1133,7 +1133,7 @@ test('1.9.3 PornZooVideos 自加映射补齐引擎 + 登记的引擎函数必须
   assert.equal(typeof adapters.PornZooVideosEngineCall, 'function');
   assert.deepEqual(await adapters.PornZooVideosEngineCall(site('x', 'csp_PornZooVideos', {}), 'init', {}), { ok: true });
   // 列表/详情解析夹具（KVS 结构：/videos/<id>/ 卡片 + flashvars 直链）
-  const cfg = { host: 'https://www.pornzoo.com', cookie: '' };
+  const cfg = { host: 'https://pornzoovideos.com', cookie: '' };
   const list = adapters._didaParse.adultParseList(
     '<div class="item"><a href="/videos/456/demo/" title="演示三">' +
     '<img data-src="https://img.example/3.jpg"></a><span class="duration">9:10</span></div>',
