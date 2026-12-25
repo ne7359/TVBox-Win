@@ -1138,13 +1138,13 @@ test('1.9.3 PornZooVideos 自加映射补齐引擎 + 登记的引擎函数必须
     '<div class="item"><a href="/videos/456/demo/" title="演示三">' +
     '<img data-src="https://img.example/3.jpg"></a><span class="duration">9:10</span></div>',
     cfg, /\/videos?\//, ['video-item', 'item', 'thumb-item', 'thumb-block']);
-  assert.equal(list[0].vod_id, 'https://www.pornzoo.com/videos/456/demo/');
+  assert.equal(list[0].vod_id, 'https://pornzoovideos.com/videos/456/demo/');
   assert.equal(list[0].vod_name, '演示三');
   const detail = adapters._didaParse.pornzooParseDetail(
     '<meta property="og:title" content="演示三">' +
     "<script>var flashvars={video_url:'https://cdn.example/get_file/3/480.mp4',video_url_text:'480p'," +
     "video_alt_url:'https://cdn.example/get_file/3/720.mp4',video_alt_url_text:'720p'};</script>",
-    cfg, 'https://www.pornzoo.com/videos/456/demo/');
+    cfg, 'https://pornzoovideos.com/videos/456/demo/');
   assert.match(detail.vod_play_url, /480p\$https:\/\/cdn\.example\/get_file\/3\/480\.mp4/);
   assert.match(detail.vod_play_url, /720p\$https:\/\/cdn\.example\/get_file\/3\/720\.mp4/);
   // 防回归：ext-source-engine 从 adapters 引用的每个名字都必须真实导出，
