@@ -1,4 +1,4 @@
-name: Build macOS new
+name: Build TVBox macOS Arm64 (M系列)
 
 on:
   workflow_dispatch:
