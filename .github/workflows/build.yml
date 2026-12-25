@@ -19,6 +19,10 @@ on:
 #permissions:
 #  contents: write   # 打 v* 标签时发布 Release（自动更新源），普通构建不发布
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   build-windows:
     if: github.event_name != 'workflow_dispatch' || inputs.platform == 'all' || inputs.platform == 'windows'
