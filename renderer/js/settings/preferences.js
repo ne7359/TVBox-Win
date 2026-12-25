@@ -139,7 +139,7 @@ export function initPreferences(api) {
   };
   async function usage() {
     const info = await window.tvboxNative?.cache('size');
-    const bytes = new Blob([localStorage.getItem('tvboxw_src_cache') || '']).size;
+    const bytes = new Blob([localStorage.getItem('tvboxw_src_cache') || '', localStorage.getItem('tvboxw_home_cache_v1') || '']).size;
     $('#cacheSize').textContent = (((info?.bytes || 0) + bytes) / 1048576).toFixed(1) + ' MiB';
   }
   $('#btnCacheSize').onclick = usage;

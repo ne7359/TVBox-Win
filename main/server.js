@@ -147,7 +147,7 @@ function handleRequest(req, res) {
 
   // ---- 外部源引擎 ----
   if (pathname === '/api/ext/config') {
-    return extEngine.handleConfigEndpoint(req, res, searchParams.get('url'), searchParams.get('refresh'));
+    return extEngine.handleConfigEndpoint(req, res, searchParams.get('url'), searchParams.get('refresh'), searchParams.get('sitesOnly') === '1');
   }
   if (pathname === '/api/ext/config_raw') {
     return extEngine.handleConfigRawEndpoint(req, res, searchParams.get('url'));

@@ -130,6 +130,14 @@ test('资源和账号问题与网络超时分类，失效的分享不触发转�
   assert.equal(classify('Failed to fetch'), 'network');
 });
 
+test('详情超时放在 msg 中也会触发自动重试，有可播放选集时不误判', async () => {
+  const { detailFailureNotice } = await import('../renderer/js/player/playback-state.js');
+  assert.equal(detailFailureNotice({ list: [], msg: 'timeout of 15000ms exceeded' }), 'timeout of 15000ms exceeded');
+  assert.equal(detailFailureNotice({ error: '加载超时' }), '加载超时');
+  assert.equal(detailFailureNotice({ list: [], msg: '分享已失效' }), '');
+  assert.equal(detailFailureNotice({ list: [{ vod_play_url: '正片$https://example.test/video' }], msg: 'ok' }), '');
+});
+
 test('过期直链优先按签名时限更新，只对外部源的本机端点强制解析', async () => {
   const { linkDeadline, freshSpiderUrl } = await import('../renderer/js/player/playback-state.js');
   const start = 1800000000000;

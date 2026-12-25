@@ -2,12 +2,20 @@
 import { $, $$, el, toast, fmtWhen } from './ui.js';
 import * as store from './store.js';
 function sourceDescription(source) {
+  if (source.url === 'pan-search://') return '旧版内置入口已移除，请删除后使用“配置网盘资源”添加自己的接口';
   if (source.url.startsWith('tvbox-local://')) {
     const { sites, lives } = source.localConfig || {};
+    const pan = Array.isArray(sites) ? sites.find(site => site?.api === 'pansearch') : null;
+    if (pan) {
+      let host = '';
+      try { host = new URL(pan.ext?.baseUrl || pan.ext?.searchPath).host; } catch {}
+      return `网盘资源配置${host ? ' · ' + host : ''}`;
+    }
     return `本地 JSON · ${Array.isArray(sites) ? sites.length : 0} 个站点 · ${Array.isArray(lives) ? lives.length : 0} 组直播`;
   }
   try { return decodeURI(source.url); } catch { return source.url; }
 }
+import { openPanSourceDialog } from './pan-source.js';
 import { initPreferences } from './settings/preferences.js';
 import { initAppearanceSync } from './appearance.js';
 import { api, busyAction } from './settings/api.js';
@@ -86,6 +94,14 @@ $('#btnAppSrcAdd').addEventListener('click', () => {
   sourcesAdded();
   toast('已添加', 'ok');
 });
+$('#btnAddPanSource').addEventListener('click', () => openPanSourceDialog({
+  onSave: source => {
+    const saved = store.addSources([source]);
+    if (!saved) throw Error('保存失败，请检查存储空间和目录权限');
+    if (!saved.added) throw Error('该网盘资源配置已存在');
+    sourcesAdded();
+  }
+}));
 
 // 多仓导入：把 {urls:[{name,url}]} 仓库展开，每个子仓添加为独立源
 $('#btnWarehouseImport').addEventListener('click', async () => {

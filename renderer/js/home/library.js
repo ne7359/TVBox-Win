@@ -1,9 +1,9 @@
-import { $, $$, el, fmtTime, fmtWhen, attachImgFade, toast } from '../ui.js';
+import { $, $$, el, fmtTime, fmtWhen, loadPoster, toast } from '../ui.js';
 import { logInfo } from '../logger.js';
 import { sourceOf, showHealth } from './discovery.js';
 import { drawShelf } from './showcase.js';
 import { playShare } from '../player-context.js';
-import { spiderCall } from '../spider.js';
+import { probeSite } from './site-request.js';
 import { I } from '../icons.js';
 import * as store from '../store.js';
 
@@ -18,16 +18,16 @@ export function initLibrary({ state, cards, currentSites, switchView, selectSour
 
   function renderShelf() {
     const host = $('#recentShelf');
-    const history = store.getHistoryGroups().map(group => group.records[0]);
-    const fav = store.getFavorites();
+    const { history: records, favorites } = store.getLibrary();
+    const history = records.map(group => group.records[0]);
     host.replaceChildren();
     const groups = [
       ['继续观看', history.filter(h => h.currentTime > 5 && (!h.duration || h.currentTime < h.duration - 60)), resumeFromHistory],
-      ['最近观看', history, resumeFromHistory], ['最近收藏', fav, openFavorite]
+      ['最近观看', history, resumeFromHistory], ['最近收藏', favorites, openFavorite]
     ];
     drawShelf(host, groups, switchView);
   }
-  $('#stationHealth').onclick = () => showHealth(currentSites(), state.config?.sourceUrl, s => spiderCall(s, 'home', {}, state.config?.sourceUrl, 15000));
+  $('#stationHealth').onclick = () => showHealth(currentSites(), state.config?.sourceUrl, probeSite);
   $('#historyQuery').oninput = () => renderHistory();
   $('#favFilter').onchange = () => renderFavorites();
   $('#favEdit').onclick = () => {
@@ -56,7 +56,7 @@ export function initLibrary({ state, cards, currentSites, switchView, selectSour
 
   function renderFavorites() {
     const host = $('#favHost');
-    const all = store.getFavorites(), filter = $('#favFilter');
+    const all = store.getLibrary().favorites, filter = $('#favFilter');
     const prev = filter.value;
     filter.replaceChildren(el('option', { value: '' }, '所有分组'), ...[...new Set(all.map(f => f.group).filter(Boolean))].map(g => el('option', { value: g }, g)));
     filter.value = all.some(f => f.group === prev) ? prev : '';
@@ -197,7 +197,7 @@ export function initLibrary({ state, cards, currentSites, switchView, selectSour
     const host = $('#historyHost');
     const q = $('#historyQuery').value.trim().toLowerCase();
     const list = [];
-    for (const group of store.getHistoryGroups()) {
+    for (const group of store.getLibrary().history) {
       // 搜索旧集数时直接续播命中的一集，清空搜索后回到最近进度。
       const h = q ? group.records.find(item =>
         [item.vodName, item.siteName, item.epName, item.lineName].join(' ').toLowerCase().includes(q)
@@ -228,8 +228,10 @@ export function initLibrary({ state, cards, currentSites, switchView, selectSour
         toggle.setAttribute('aria-expanded', String(!panel));
         toggle.textContent = panel ? '分集记录' : '收起记录';
       } }, '分集记录');
+      const poster = el('img', { loading: 'lazy', alt: h.vodName || '' });
+      loadPoster(poster, h.vodPic, h.vodName);
       const row = el('div', { class: 'h-item' },
-        el('div', { class: 'h-poster' }, (() => { const img = document.createElement('img'); img.loading = 'lazy'; img.src = h.vodPic || ''; attachImgFade(img); return img; })()),
+        el('div', { class: 'h-poster' }, poster),
         el('div', { class: 'h-info' },
           el('div', { class: 'h-name ellipsis' }, h.vodName || h.vodId),
           el('div', { class: 'h-meta' },

@@ -22,7 +22,10 @@ export function safeFetchJson(url, postData, timeoutMs = 60000, signal = null) {
       let data;
       if (r.status === 401) throw Object.assign(new Error('站点要求登录'), { status: 401 });
       try { data = JSON.parse(text); } catch { throw new Error(r.ok ? '站点返回数据不完整或格式错误' : '请求失败 HTTP ' + r.status); }
-      if (!r.ok || data == null) throw new Error(data?.error || data?.message || '请求失败 HTTP ' + r.status);
+      if (!r.ok) throw new Error(data?.error || data?.message || '请求失败 HTTP ' + r.status);
+      if (data == null) throw new Error('站点返回数据不完整或格式错误');
+      // 内置网关在服务未就绪或 5xx 时可能用旧列表返回 HTTP 200。
+      if (typeof data === 'object' && r.headers?.get?.('X-Cache')?.startsWith('stale')) data._gatewayStale = true;
       return data;
     })
     .finally(() => { clearTimeout(timer); signal?.removeEventListener('abort', abort); });
@@ -41,7 +44,31 @@ export function getSpiderApiUrl(site, action, extSrc) {
 }
 
 export async function spiderCall(site, action, body, extSrc, timeoutMs = 60000, signal = null) {
-  return safeFetchJson(getSpiderApiUrl(site, action, extSrc), body || {}, timeoutMs, signal);
+  const data = await safeFetchJson(getSpiderApiUrl(site, action, extSrc), body || {}, timeoutMs, signal);
+  if (action !== 'home' && action !== 'category') return data;
+  if (data.error) throw new Error(data.error);
+
+  // 首页允许只有分类。丢弃无效条目，但不能把整个响应无法识别当作空列表。
+  const home = action === 'home';
+  const classes = home && Array.isArray(data.class) ? data.class
+    .filter(c => typeof c?.type_id === 'string' ? c.type_id.trim() : Number.isFinite(c?.type_id))
+    .map(c => ({ ...c, type_id: String(c.type_id).trim() })) : [];
+  const list = Array.isArray(data.list)
+    ? data.list.filter(item => typeof item?.vod_name === 'string' && item.vod_name.trim())
+    : [];
+  for (const item of list) {
+    const pic = posterSource(item, site);
+    if (pic) item.vod_pic = pic;
+  }
+  if (!list.length && !classes.length) {
+    if (data.success === false || data.ok === false) throw new Error(data.message || data.msg || '站点请求失败');
+    if (data.code >= 400 && data.code < 600) throw new Error('站点返回错误码 ' + Number(data.code));
+    const fields = (home ? [data.list, data.class] : [data.list]).filter(value => value != null);
+    if (!fields.length || fields.some(value => !Array.isArray(value) || value.length)) {
+      throw new Error('站点返回的列表格式错误');
+    }
+  }
+  return home ? { ...data, class: classes, list } : { ...data, list };
 }
 
 /**
@@ -129,6 +156,30 @@ export function searchTitle(item) {
   if (name) return name;
   const suffix = id.slice(8).trim();
   return /^\d+$/.test(suffix) ? '' : suffix;
+}
+
+// 前端还会收到内置引擎的原始字段和本机保存的旧记录。保留签名和站点图片后缀，
+// 只在实际展示时通过 posterUrl 转换，避免历史记录里保存代理地址。
+export function posterSource(item, site) {
+  const values = typeof item === 'string' ? [item] : [
+    item?.vod_pic, item?.vodPic, item?.pic_url, item?.pic, item?.img, item?.cover,
+    item?.poster, item?.image, item?.cover_url, item?.poster_url, item?.img_url,
+    item?.image_url, item?.vod_pic_thumb, item?.thumbnail, item?.thumb
+  ];
+  const api = site?._extCmsBase || site?.api;
+  const base = /^https?:\/\//i.test(api) ? api : undefined;
+  for (const value of values) {
+    if (typeof value !== 'string') continue;
+    const raw = value.trim();
+    if (!raw || /^(?:0|null|undefined|none)$|^[?#]/i.test(raw)) continue;
+    if (/^data:image\//i.test(raw) || /^\/(?:assets|api|imageProxy)(?:[/?]|$)/i.test(raw)) return raw;
+    try {
+      const url = !base && raw.startsWith('//') ? new URL('https:' + raw) : new URL(raw, base);
+      if (!/^https?:$/.test(url.protocol) || url.username || url.password) continue;
+      return /^https?:\/\//i.test(raw) ? raw : url.href;
+    } catch { /* 尝试其他字段 */ }
+  }
+  return '';
 }
 
 // 识别豆瓣脚本的海报后缀，仅将其用于指定的公开图片域名。

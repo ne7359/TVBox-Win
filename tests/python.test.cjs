@@ -27,6 +27,9 @@ test('Python 兼容层使用 Spider 调用约定，保留分页、线路、选�
   const result=normalize({url:'https://media.example/video.m3u8',header:{'User-Agent':'demo',Connection:'close'}},'play');
   assert.deepEqual(result.header,{'user-agent':'demo'});
   assert.equal(normalize({list:[{vod_pic:'file:///x'}]},'category').list[0].vod_pic,'');
+  const posters=normalize({list:[{cover:'/covers/1.jpg'}, {pic_url:'http://localhost/a.jpg',poster:'//img.example/b.jpg'}]},'home','https://rules.example/js/a.py');
+  assert.deepEqual(posters.list.map(x=>x.vod_pic),['https://rules.example/covers/1.jpg','https://img.example/b.jpg']);
+  assert.equal(posters.list[1].pic_url,'');
 });
 
 test('Python 请求限于声明的公网域名，不接受本地资源和凭据头',async()=>{

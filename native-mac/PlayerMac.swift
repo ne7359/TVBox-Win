@@ -605,6 +605,8 @@ final class Host {
         try option("vo", "libmpv")
         try option("hwdec", hwEnv == "no" ? "no" : "videotoolbox-copy")
         try option("pause", "yes"); try option("keep-open", "yes")
+        // 软解 4K HEVC 时丢迟到帧保流畅/音画同步（自动降级而非实时转码）
+        try option("framedrop", "decoder+vo"); try option("vd-lavc-threads", "0")
         try option("sid", "no"); try option("osd-level", "0")
         try option("cache", "yes")
         var budget = ProcessInfo.processInfo.environment["TVBOX_CACHE_MIB"] ?? ""

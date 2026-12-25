@@ -23,6 +23,28 @@ test('豆瓣导航卡片按片名搜索，海报地址与请求头分开，其�
   assert.equal(searchTitle({vod_id:'msearch:2'}), '');
 });
 
+test('首页和分类只把合法空数组视为空结果，保留可用的分类和影片', async t => {
+  const { spiderCall } = await import('../renderer/js/spider.js');
+  let response;
+  t.mock.method(globalThis, 'fetch', async () => Response.json(response));
+  const call = (data, action = 'home') => {
+    response = data;
+    return spiderCall({ key: 'demo' }, action, {});
+  };
+  assert.deepEqual(await call({ class: [] }), { class: [], list: [] });
+  assert.deepEqual(await call({ list: [] }, 'category'), { list: [] });
+  assert.deepEqual(await call({ list: [null], class: [{ type_id: 0 }] }), { class: [{ type_id: '0' }], list: [] });
+  const film = { vod_name: '示例' };
+  assert.deepEqual((await call({ list: [{}, film] })).list, [film]);
+  for (const data of [null, {}, { list: 'invalid' }, { list: [{ vod_name: '  ' }] }]) {
+    await assert.rejects(call(data), /格式错误/);
+  }
+  await assert.rejects(call({ class: [] }, 'category'), /格式错误/);
+  await assert.rejects(call({ list: [], code: 503 }), /503/);
+  await assert.rejects(call({ list: [], success: false, msg: '拒绝访问' }), /拒绝访问/);
+  await assert.rejects(call({ list: [], error: '请求超时' }, 'category'), /请求超时/);
+});
+
 test('外部源配置、CMS、内置 JS 源库及直播列表', async t => {
   const backend = http.createServer((req, res) => {
     const api = 'http://127.0.0.1:' + backend.address().port;
@@ -523,6 +545,32 @@ test('失败的分享只返回可读原因和原链接，不生成虚假选集�
   }
 });
 
+test('网盘资源搜索只有配置接口后才启用，不在程序内预置第三方地址', async () => {
+  const missing = sources._internal.resolveSiteEngine({ api: 'pansearch', type: 3 }, 'https://example.test/config.json');
+  assert.equal(missing.engine, 'unsupported');
+  assert.match(missing.reason, /网盘资源配置无效/);
+
+  const { buildPanSourceConfig, pansearchEngineCall } = require('../lib/sources/pansearch');
+  const built = buildPanSourceConfig({
+    name: '我的网盘资源',
+    baseUrl: 'https://api.example',
+    searchPath: '/search?q={q}&page={page}',
+    linkPath: '/link',
+    linkMethod: 'GET'
+  });
+  const resolved = sources._internal.resolveSiteEngine(built.config.sites[0], 'https://example.test/config.json');
+  assert.equal(resolved.engine, 'pansearch');
+  assert.equal(resolved.ok, true);
+  const state = sources._internal.buildState('tvbox-local://configured', built.config, []);
+  const site = state.byKey.get('panresource');
+  assert.equal(site._engine, 'pansearch');
+  assert.equal(site._ok, true);
+  assert.equal(site.ext.baseUrl, 'https://api.example/');
+  assert.deepEqual(await pansearchEngineCall(site, 'home', {}), {
+    class: [], list: []
+  });
+});
+
 test('drpy 模板支持首页路径、相邻占位符和 filter_url 内嵌页码', async t => {
   const requests = [];
   const server = http.createServer((req, res) => {
@@ -1014,4 +1062,60 @@ test('1.9.1 选集为未解析网盘分享时展开为可播线路，失败带�
     async () => ({ list: [], msg: '分享已失效' }));
   assert.match(failed.error, /分享已失效/);
   assert.equal(failed.shareUrl, quark);
+});
+
+test('1.9.2 Porntrex/XVideos Java 改写 JS：映射无锁 + 列表/详情解析夹具', () => {
+  const { resolveSiteEngine } = require('../lib/ext-source-engine')._internal;
+  const { _didaParse } = require('../lib/sources/adapters');
+  const site = (name, api, ext) => ({ name, api, type: 3, ext });
+  assert.equal(resolveSiteEngine(site('Porntrex', 'csp_Porntrex', {})).engine, 'porntrex');
+  assert.equal(resolveSiteEngine(site('成人|XVideos', 'csp_Xvideos',
+    { host: 'https://www.xvideos.com' })).engine, 'xvideos');
+  assert.equal(resolveSiteEngine(site('XVideos', 'csp_XVideosGuard', 'https://example.com')).engine, 'xvideos');
+  // ext 形态：{host,cookie} / JSON 串 / 裸 host 字符串 / 空
+  assert.deepEqual(
+    _didaParse.adultConfig(site('x', 'csp_Xvideos', { host: 'https://h.example/', cookie: 'a=b' }),
+      'https://www.xvideos.com', 'age_verified=1'),
+    { host: 'https://h.example', cookie: 'a=b' });
+  assert.equal(_didaParse.adultConfig(site('x', 'csp_Xvideos', '{"host":"https://j.example"}'),
+    'https://www.xvideos.com', 'age_verified=1').host, 'https://j.example');
+  assert.equal(_didaParse.adultConfig(site('x', 'csp_Porntrex', 'https://s.example/'),
+    'https://www.porntrex.com', 'age_verified=1').host, 'https://s.example');
+  assert.equal(_didaParse.adultConfig(site('x', 'csp_Porntrex', {}),
+    'https://www.porntrex.com', 'age_verified=1; kt_tcookie=1').cookie,
+    'age_verified=1; kt_tcookie=1');
+  // Porntrex 列表卡片 + flashvars 多清晰度
+  const ptCfg = { host: 'https://www.porntrex.com', cookie: '' };
+  const ptList = _didaParse.adultParseList(
+    '<div class="video-item"><a href="/video/123/demo/" title="演示片">' +
+    '<img data-src="https://img.example/1.jpg"></a><span class="durations">12:34</span></div>',
+    ptCfg, /\/video\//, ['video-item', 'item', 'thumb-item']);
+  assert.equal(ptList[0].vod_id, 'https://www.porntrex.com/video/123/demo/');
+  assert.equal(ptList[0].vod_name, '演示片');
+  assert.equal(ptList[0].vod_remarks, '12:34');
+  const ptDetail = _didaParse.porntrexParseDetail(
+    '<meta property="og:title" content="演示片">' +
+    "<script>var flashvars={video_url:'https://cdn.example/get_file/1/480.mp4',video_url_text:'480p'," +
+    "video_alt_url:'https://cdn.example/get_file/1/720.mp4',video_alt_url_text:'720p'};</script>",
+    ptCfg, 'https://www.porntrex.com/video/123/demo/');
+  assert.match(ptDetail.vod_play_url, /480p\$https:\/\/cdn\.example\/get_file\/1\/480\.mp4/);
+  assert.match(ptDetail.vod_play_url, /720p\$https:\/\/cdn\.example\/get_file\/1\/720\.mp4/);
+  // XVideos 列表卡片 + html5player 直链
+  const xvCfg = { host: 'https://www.xvideos.com', cookie: '' };
+  const xvList = _didaParse.adultParseList(
+    '<div class="thumb-block"><a href="/video.abc123/demo"><img data-src="https://img.example/2.jpg"></a>' +
+    '<p class="title"><a href="/video.abc123/demo" title="演示二">演示二</a></p>' +
+    '<span class="duration">8 min</span></div>',
+    xvCfg, /\/video[./]/, ['thumb-block']);
+  assert.equal(xvList.length, 1);
+  assert.equal(xvList[0].vod_name, '演示二');
+  assert.equal(xvList[0].vod_pic, 'https://img.example/2.jpg');
+  const xvDetail = _didaParse.xvideosParseDetail(
+    '<meta property="og:title" content="演示二"><script>' +
+    "html5player.setVideoHLS('https://cdn.example/hls.m3u8');" +
+    "html5player.setVideoUrlHigh('https://cdn.example/high.mp4');" +
+    "html5player.setVideoUrlLow('https://cdn.example/low.mp4');</script>",
+    xvCfg, 'https://www.xvideos.com/video.abc123/demo');
+  assert.match(xvDetail.vod_play_url, /HLS\$https:\/\/cdn\.example\/hls\.m3u8/);
+  assert.match(xvDetail.vod_play_url, /高清\$https:\/\/cdn\.example\/high\.mp4/);
 });

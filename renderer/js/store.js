@@ -1,4 +1,5 @@
 import { toast } from './ui.js';
+import { posterSource } from './spider.js';
 
 const K = {
   SOURCES: 'tvbox_user_sources',        // [{name,url,lastUpdated?,localConfig?}]
@@ -59,19 +60,33 @@ export function saveSkipTimes(key, times) {
     return entries;
   });
 }
-export function recordHealth(id, ok, ms, play = false, priority) {
+// 切换优先级、记录起播都不能延长列表和搜索的失败窗口。
+export function recentFailures(h, now = Date.now()) {
+  const age = now - h?.failedAt;
+  return age >= 0 && age < 60000 ? h.streak || 0 : 0;
+}
+export function recordHealth(id, ok, ms, play = false, priority, listing) {
   if (!id) return;
   return change(K.HEALTH, {}, stats => {
     const h = stats[id] ||= { requests: 0, ms: 0, streak: 0, plays: 0, playsOk: 0 };
+    const now = Date.now();
     if (priority !== undefined) h.priority = priority;
+    if (listing) {
+      h.listing = listing;
+      h.listingMs = Math.round(ms);
+    }
+    if (!play && (ok !== null || listing === 'empty')) {
+      h.streak = ok === false ? recentFailures(h, now) + 1 : 0;
+      if (h.streak) h.failedAt = now;
+      else delete h.failedAt;
+    }
     if (ok !== null) {
       h.ms = h.requests ? (h.ms * 0.75 + ms * 0.25) : ms;
       h.requests++;
-      h.streak = ok ? 0 : h.streak + 1;
-      if (ok) h.okAt = Date.now();
+      if (ok) h.okAt = now;
       if (play) { h.plays++; if (ok) h.playsOk++; }
     }
-    h.at = Date.now();
+    h.at = now;
     const ids = Object.keys(stats);
     if (ids.length > 500) delete stats[ids.sort((a, b) => stats[a].at - stats[b].at)[0]];
     return stats;
@@ -113,6 +128,7 @@ export function exportProfile() {
 export function getSources() { return readJSON(K.SOURCES, []); }
 export function sourceTypeBadge(url) {
   if (!url) return { label: '?', cls: 'gray' };
+  if (url === 'pan-search://') return { label: '旧版', cls: 'gray' };
   if (url.startsWith('tvbox-local://')) return { label: '本地', cls: 'acc' };
   if (url === 'drpy-corpus://') return { label: 'JS库', cls: 'acc' };
   if (url === 'builtin://node' || url.endsWith('.js.md5')) return { label: 'Node', cls: 'ok' };
@@ -127,6 +143,7 @@ export function normalizeSourceUrl(url) {
   try { return new URL(u).href; } catch { return u; }
 }
 function defaultSourceName(url) {
+  if (url === 'pan-search://') return '旧版网盘资源（请重新配置）';
   if (url.startsWith('tvbox-local://')) return '本地 JSON';
   if (url === 'drpy-corpus://') return '内置 JS 源库';
   if (url === 'builtin://node') return '内置 Node 站点';
@@ -231,9 +248,14 @@ function srcMap() {
   _srcMap = readJSON(K.SRC_CACHE, {});
   return _srcMap;
 }
-export function getSourceCache(url) { return srcMap()[url] || null; }
+export function getSourceCache(url) {
+  const cached = srcMap()[url];
+  // 旧版的近似 CSP 映射不能再作为启动或跨订阅恢复的路由依据。
+  if (!cached?.routingVersion && cached?.sites?.some(s => /^csp_/i.test(s?.api))) return null;
+  return cached || null;
+}
 export function setSourceCache(url, data) {
-  const map = { ...srcMap(), [url]: { ...data, updatedAt: data.updatedAt || Date.now() } };
+  const map = { ...srcMap(), [url]: { ...data, routingVersion: 1, updatedAt: data.updatedAt || Date.now() } };
   try { localStorage.setItem(K.SRC_CACHE, JSON.stringify(map)); _srcMap = map; }
   catch {
     try {
@@ -243,7 +265,11 @@ export function setSourceCache(url, data) {
     } catch (e) { _srcMap = null; warn(e); }
   }
 }
-export function clearSourceCache() { _srcMap = null; localStorage.removeItem(K.SRC_CACHE); }
+export function clearSourceCache() {
+  _srcMap = null;
+  localStorage.removeItem(K.SRC_CACHE);
+  localStorage.removeItem('tvboxw_home_cache_v1');
+}
 function deleteSourceCache(url) {
   const map = { ...srcMap() };
   if (map[url]) { delete map[url]; if (writeJSON(K.SRC_CACHE, map)) _srcMap = map; }
@@ -262,6 +288,29 @@ export const sameWork = (a, b) => a.siteKey === b.siteKey && String(a.vodId) ===
 export const episodeKey = row => JSON.stringify([row.lineName ?? row.lineIndex, row.epId || row.epName || row.epIndex]);
 export const getHistory = () => readJSON(K.HISTORY, []);
 export function findHistory(work) { return getHistory().find(h => sameWork(h, work)); }
+
+// 续播兼容没有 sourceId 的旧记录，封面则只在同订阅、同站点、同作品内复用。
+function posterKey(work) {
+  if (!work?.siteKey || work.vodId == null || work.vodId === '') return '';
+  return JSON.stringify([work.sourceId || '', work.siteKey, String(work.vodId)]);
+}
+function posterFromHistory(work, history) {
+  const key = posterKey(work);
+  if (!key) return '';
+  const row = history.find(h => posterKey(h) === key);
+  if (!row) return '';
+  for (const record of [row, ...(row.episodes || [])]) {
+    if (posterKey(record) !== key) continue;
+    const pic = posterSource(record);
+    if (pic) return pic;
+  }
+  return '';
+}
+export function findSavedPoster(work) {
+  const key = posterKey(work);
+  if (!key) return '';
+  return posterFromHistory(work, getHistory()) || posterSource(getFavorites().find(f => posterKey(f) === key));
+}
 
 // 只合并展示，不改写各站点用于选集、续播的原始进度。内置站和订阅站可能
 // 指向同一详情路径。跨站还要核对片名和海报，避免合并同名片或站内数字 ID。
@@ -284,6 +333,25 @@ export function getHistoryGroups() {
   for (const { records } of groups.values()) records.sort(recentFirst);
   return [...groups.values()].sort((a, b) => recentFirst(a.records[0], b.records[0]));
 }
+// 补旧数据只影响展示。分组和删除仍使用原始记录的 key，不改写进度或收藏。
+export function getLibrary() {
+  const history = getHistoryGroups(), favorites = getFavorites();
+  const posters = new Map(), missing = [];
+  function collect(item) {
+    const key = posterKey(item);
+    if (!key) return;
+    const pic = posterSource(item);
+    if (!pic) missing.push([item, key]);
+    else {
+      item.vodPic = pic;
+      if (!posters.has(key)) posters.set(key, pic);
+    }
+  }
+  for (const group of history) group.records.forEach(collect);
+  favorites.forEach(collect);
+  for (const [item, key] of missing) item.vodPic = posters.get(key) || '';
+  return { history, favorites };
+}
 export function removeHistoryGroup(key) {
   return change(K.HISTORY, [], list => list.filter(h => historyGroupKey(h) !== key));
 }
@@ -293,7 +361,7 @@ export function savePlayHistory(entry) {
   return change(K.HISTORY, [], list => {
     const prior = list.find(h => sameWork(h, entry));
     const episodes = prior?.episodes || [];
-    const row = { ...entry, updatedAt: Date.now() };
+    const row = { ...entry, vodPic: posterSource(entry) || posterFromHistory(entry, list), updatedAt: Date.now() };
     if (prior && episodeKey(prior) !== episodeKey(row)) {
       const { episodes: ignored, ...old } = prior;
       episodes.unshift(old);
@@ -338,7 +406,9 @@ export function toggleFavorite(item) {
   let added = false;
   const ok = updateFavorites(list => {
     added = !list.some(f => sameWork(f, item));
-    return added ? [{ ...item, addedAt: Date.now() }, ...list].slice(0, 500) : list.filter(f => !sameWork(f, item));
+    if (!added) return list.filter(f => !sameWork(f, item));
+    const vodPic = posterSource(item) || posterFromHistory(item, getHistory());
+    return [{ ...item, vodPic, addedAt: Date.now() }, ...list].slice(0, 500);
   });
   return ok ? added : null;
 }

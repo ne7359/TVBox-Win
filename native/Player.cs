@@ -230,6 +230,8 @@ internal static class Player {
         string hw=Environment.GetEnvironmentVariable("TVBOX_HWDEC");
         if (hw!="d3d11va-copy" && hw!="no") hw="auto-copy";
         Option("vo","libmpv"); Option("hwdec",hw); Option("pause","yes");
+        // 软解 4K HEVC 时丢迟到帧保流畅/音画同步（自动降级而非实时转码）
+        Option("framedrop","decoder+vo"); Option("vd-lavc-threads","0");
         Option("keep-open","yes"); Option("sid","no"); Option("osd-level","0");
         // The forward packet cache absorbs a slow range while the gateway
         // retries. Do not make the player wait for the whole cache to fill.

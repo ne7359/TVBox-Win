@@ -5,6 +5,7 @@ const { createInterface } = require('node:readline');
 // 只接收可计量的字段，不让整条 URL、请求头或解析结果进入播放诊断。
 const textFields = new Set(['event', 'level', 'session', 'site', 'siteName', 'kind', 'stage', 'reason', 'provider', 'codec', 'format']);
 const numericFields = new Set([
+  'requested', 'reused',
   'attempt', 'lineIndex', 'epIndex', 'durationMs', 'detailMs', 'loginWaitMs', 'resolveMs', 'mediaMs',
   'readyMs', 'frameMs', 'waitMs', 'seekMs', 'slowestSeekMs', 'seeks', 'stalls', 'stallMs',
   'playSec', 'bufferedMs', 'audioBytes', 'frames', 'dropped', 'track', 'audioTracks', 'subtitleTracks', 'cues', 'partial', 'httpStatus', 'mediaError'

@@ -1,5 +1,6 @@
-import { el, attachImgFade } from '../ui.js';
-import { posterUrl } from '../spider.js';
+import { el, loadPoster } from '../ui.js';
+import { posterSource } from '../spider.js';
+import { I } from '../icons.js';
 
 export function initCards({ openPlayerForVod, performSearch }) {
   // ===================== 卡片 =====================
@@ -71,10 +72,9 @@ export function initCards({ openPlayerForVod, performSearch }) {
     const poster = el('div', { class: 'poster', 'data-hint': `右键 / 长按：全网搜「${name.slice(0, 8)}…」` });
     const img = document.createElement('img');
     img.loading = 'lazy';
-    img.src = posterUrl(item.vod_pic || '');
-    img.alt = name;
-    attachImgFade(img);
-    poster.append(img);
+    loadPoster(img, opts.posters || posterSource(item, opts.site), name);
+    poster.append(img, el('span', { class: 'poster-missing', 'aria-hidden': 'true', html: I.filmFrame },
+      el('span', {}, name)));
     if (remarks) poster.append(el('span', { class: 'remarks' }, remarks));
     if (opts.siteLabel) poster.append(el('span', { class: 'site-tag' }, opts.siteLabel));
     if (opts.isFav) poster.append(el('span', { class: 'fav-tag' }, '★'));

@@ -149,11 +149,14 @@ test('导入取消不写入，错误配置和来自渲染进程的文件路径�
   const loop = await file('自引用.json', { store: ['./自引用.json'] });
   await assert.rejects(previewSources({ filePaths: [empty] }), /未找到可导入/);
   await assert.rejects(previewSources({ filePaths: [loop] }), /循环引用/);
-  let invoke, chosen = null;
+  const handlers = {};
+  let chosen = null;
   initSourceImport({
-    ipcMain: { handle: (_, fn) => { invoke = fn; } },
+    ipcMain: { handle: (channel, fn) => { handlers[channel] = fn; } },
     choose: async () => chosen ? { filePaths: [chosen] } : { canceled: true }
   });
+  const invoke = handlers['app:import-sources'];
+  const createPan = handlers['app:create-pan-source'];
   const frame = { url: 'tvbox://app/settings' };
   const event = { sender: { mainFrame: frame }, senderFrame: frame };
   assert.equal(await invoke(event), null);
@@ -161,4 +164,17 @@ test('导入取消不写入，错误配置和来自渲染进程的文件路径�
   assert.match((await invoke(event)).error, /损坏.*JSON/);
   assert.match((await invoke(event, pathToFileURL(broken).href)).error, /HTTP/);
   assert.match((await invoke(event, broken)).error, /HTTP/);
+
+  const created = await createPan(event, {
+    name: '我的网盘资源',
+    baseUrl: 'https://api.example',
+    searchPath: '/search?q={q}&page={page}',
+    linkPath: '/link',
+    linkMethod: 'GET'
+  });
+  assert.match(created.url, /^tvbox-local:\/\/[a-f0-9]{64}$/);
+  assert.equal(created.localConfig.sites[0].api, 'pansearch');
+  assert.equal(created.localConfig.sites[0].ext.baseUrl, 'https://api.example/');
+  assert.equal(created.localConfig.sites[0].ext.linkMethod, 'GET');
+  assert.match((await createPan(event, { baseUrl: 'file:///tmp/api', searchPath: '/x', linkPath: '/y' })).error, /HTTP/);
 });

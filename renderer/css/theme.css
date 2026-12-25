@@ -415,6 +415,19 @@ body.nav-hidden .sidebar { transform: translateX(-105%); }
   opacity: 0;
 }
 .vcard .poster img.loaded { opacity: 1; }
+.poster-missing { display: none; }
+body:not(.ap-list) .vcard .poster img[data-fallback-applied] + .poster-missing {
+  position: absolute; inset: 0;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 10px; padding: 20% 11%; text-align: center;
+  background: linear-gradient(150deg, color-mix(in srgb, var(--accent) 10%, var(--bg-2)), var(--bg-2) 72%);
+  color: var(--text-2);
+}
+.poster-missing svg { width: 24%; color: var(--text-3); opacity: .75; }
+.poster-missing span {
+  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical;
+  overflow: hidden; overflow-wrap: anywhere; line-height: 1.45; font-size: 13px; font-weight: 600;
+}
 .vcard .poster .remarks {
   position: absolute;
   right: 6px; top: 6px;
@@ -532,6 +545,40 @@ body.nav-hidden .sidebar { transform: translateX(-105%); }
 .source-import-list .muted { margin-top: 3px; }
 .source-import-warnings { color: var(--warn); white-space: pre-line; max-height: 84px; overflow-y: auto; }
 .source-import-warnings:empty { display: none; }
+
+/* 用户自行配置的网盘资源搜索接口 */
+.pan-source-dialog {
+  padding: 0;
+  color: var(--text-1);
+  width: min(680px, calc(100vw - 48px));
+  font-size: 13px;
+}
+.pan-source-dialog:not([open]) { display: none; }
+.pan-source-dialog::backdrop { background: rgb(10 9 7 / 60%); }
+.pan-source-body { display: grid; gap: 13px; }
+.pan-source-note {
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--bg-3);
+  color: var(--text-2);
+  line-height: 1.65;
+}
+.pan-source-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.pan-source-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; color: var(--text-2); }
+.pan-source-field > .input { width: 100%; }
+.pan-source-field textarea.input { resize: vertical; min-height: 64px; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
+.pan-source-field input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--accent); }
+.pan-source-label { color: var(--text-1); font-size: 12.5px; font-weight: 600; }
+.pan-source-hint { color: var(--text-3); font-size: 11.5px; line-height: 1.5; }
+.pan-source-advanced { border-top: 1px solid var(--line); padding-top: 12px; }
+.pan-source-advanced > summary { cursor: pointer; color: var(--text-2); margin-bottom: 12px; }
+.pan-source-advanced[open] { display: grid; gap: 12px; }
+.pan-source-error { color: var(--err); white-space: pre-line; min-height: 18px; }
+.pan-source-error:empty { display: none; }
+@media (max-width: 640px) {
+  .pan-source-grid { grid-template-columns: 1fr; }
+}
 
 /* ===================== Toast ===================== */
 #toastHost {

@@ -2,6 +2,7 @@
  * TVBox Win — DOM / UI 工具
  */
 import { logEvent } from './logger.js';
+import { posterSource, posterUrl } from './spider.js';
 
 export function $(sel, root = document) { return root.querySelector(sel); }
 export function $$(sel, root = document) { return Array.from(root.querySelectorAll(sel)); }
@@ -96,23 +97,73 @@ export function fmtWhen(ts) {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-// ---------- 图片（加载淡入 + 失败占位） ----------
-// 中性灰占位（暗色/浅色主题下都读作"空位"而非"黑洞/白洞"）
+// ---------- 封面 ----------
+// 小缩略图只留透明底图标，海报墙的占位标题和配色由主题样式控制。
 const PLACEHOLDER = 'data:image/svg+xml;utf8,' + encodeURIComponent(
-  `<svg xmlns="http://www.w3.org/2000/svg" width="300" height="450"><rect width="100%" height="100%" fill="#e5e5ea"/><g stroke="#b8b8bf" stroke-width="6" fill="none" opacity="0.9"><rect x="105" y="165" width="90" height="120" rx="8"/><path d="M120 165v120M180 165v120M105 185h90M105 265h90"/></g></svg>`
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 72"><g stroke="#858b97" stroke-width="1.7" fill="none"><rect x="14" y="27" width="20" height="18" rx="2"/><path d="M18 27v18M30 27v18M18 33h12M18 39h12"/></g></svg>'
 );
 
-export function attachImgFade(img) {
-  img.addEventListener('load', () => img.classList.add('loaded'), { once: true });
-  img.addEventListener('error', () => {
-    if (img.dataset.fallbackApplied) return;
+// 每张卡片对应一个图片节点。聚合搜索可继续补充同组候选，不打断正在加载的图片。
+const posters = new WeakMap();
+export function loadPoster(img, raw, title = '', onExhausted) {
+  const previous = posters.get(img);
+  if (previous) {
+    previous.add(raw);
+    return img;
+  }
+  const sources = [];
+  let attempts = 0, current = '', loaded = '', timer;
+  const fallback = () => {
+    current = '';
+    img.onload = img.onerror = null;
     img.dataset.fallbackApplied = '1';
     img.src = PLACEHOLDER;
     img.classList.add('loaded');
-  }, { once: true });
-  if (img.complete && img.naturalWidth > 0) img.classList.add('loaded');
+    onExhausted?.();
+  };
+  function start(url) {
+    clearTimeout(timer);
+    timer = null;
+    current = url;
+    attempts++;
+    delete img.dataset.fallbackApplied;
+    img.classList.remove('loaded');
+    img.onload = () => {
+      loaded = current;
+      img.onload = img.onerror = null;
+      img.classList.add('loaded');
+    };
+    img.onerror = () => {
+      img.onload = img.onerror = null;
+      // 优先换一个来源，只有一个地址时延迟重试一次。签名 URL 不追加参数。
+      const next = sources[sources.indexOf(current) + 1];
+      if (next && attempts < 3) start(next);
+      else if (attempts === 1 && !current.startsWith('data:')) {
+        timer = setTimeout(() => {
+          if (img.isConnected) start(current);
+        }, 650);
+      } else fallback();
+    };
+    img.src = posterUrl(url);
+  }
+  function add(input) {
+    if (loaded || attempts >= 3) return;
+    const before = sources.length;
+    for (const value of Array.isArray(input) ? input : [input]) {
+      const url = posterSource(value);
+      if (url && !sources.includes(url)) sources.push(url);
+      if (sources.length >= 3) break;
+    }
+    if (!sources.length) return fallback();
+    if (sources.length > before && (!current || timer)) start(sources[before]);
+  }
+  posters.set(img, { add, get loaded() { return loaded; } });
+  img.alt = title;
+  add(raw);
   return img;
 }
+
+export function loadedPoster(img) { return posters.get(img)?.loaded || ''; }
 
 // ---------- 防抖 / 节流 ----------
 export function debounce(fn, ms) {

@@ -10,10 +10,42 @@ process.env.TVBOX_OUTBOUND_PROXY = 'off';
 const { setupOutbound } = require('../lib/proxy-preload');
 const { network } = require('../lib/network-paths');
 
-test('站点探测超时、备用网卡 DNS 失败后，旧 socket 不会销毁成功的请求', {timeout:8000}, async t=>{
+test('Mihomo TUN 接管域名，首字节超过两秒仍能完成请求', async t=>{
+  t.mock.method(network,'inspect',()=>({
+    interfaces:[{address:'10.85.0.1',family:4,pointToPoint:true,cidr:'10.85.0.1/30'},{address:'192.0.2.11',family:4}],
+    servers:['10.85.0.2']
+  }));
+  network.nextCheck = 0;
+  const server = http.createServer((req,res)=>setTimeout(()=>res.end(req.headers.host),2200));
+  server.listen(0,'127.0.0.1');
+  await once(server,'listening');
+  const agent = new http.Agent({keepAlive:false});
+  t.after(()=>{
+    network.nextCheck = 0;
+    agent.destroy();
+    server.closeAllConnections();
+    server.close();
+  });
+  let attempts = 0;
+  agent.createConnection = opts=>{
+    attempts++;
+    assert.equal(opts.localAddress,undefined);
+    assert.equal(opts.lookup,undefined);
+    return net.connect(server.address().port,'127.0.0.1');
+  };
+  setupOutbound();
+  const [res] = await once(http.get('http://slow.example/',{agent,timeout:5000}),'response');
+  let body = '';
+  for await (const chunk of res) body += chunk;
+  assert.equal(body,'slow.example');
+  assert.equal(attempts,1);
+});
+
+test('TUN 探测超时、备用网卡 DNS 失败后，继续到下一张网卡并复用成功路径', {timeout:8000}, async t=>{
   const addresses = ['192.0.2.11','192.0.2.12','192.0.2.13'];
   t.mock.method(network,'inspect',()=>({
-    interfaces:addresses.map(address=>({address,family:4})), servers:['198.18.0.2']
+    interfaces:[{address:'10.9.0.1',family:4,pointToPoint:true,cidr:'10.9.0.1/30'},
+      ...addresses.map(address=>({address,family:4}))], servers:['10.9.0.2']
   }));
   network.nextCheck = 0;
   const attempts = [];
@@ -54,6 +86,7 @@ test('站点探测超时、备用网卡 DNS 失败后，旧 socket 不会销毁�
     request.once('response',res=>assert.deepEqual(sockets,[res.socket]));
   });
   assert.equal(await read(),'homepage');
+  assert.equal(network.tunnel,true);
   assert.deepEqual(attempts,['system',addresses[0],addresses[1]]);
   assert.equal(await read(),'homepage');
   assert.equal(attempts[3],addresses[1]);

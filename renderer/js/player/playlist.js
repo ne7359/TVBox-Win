@@ -1,4 +1,4 @@
-import { $, el, toast, attachImgFade } from '../ui.js';
+import { $, el, toast, loadPoster } from '../ui.js';
 import { safeFetchJson, decodePanShare } from '../spider.js';
 import * as store from '../store.js';
 
@@ -16,15 +16,10 @@ export function initPlaylist({ S, work, currentLine, currentEp, selectEp, switch
     // ---- 影片信息：海报 / 片名 / 来源 / 收藏 ----
     const siteLabel = S.siteName || S.siteKey || '';
     const favActive = store.isFavorite(S.siteKey, S.vodId, work.sourceId);
+    const poster = el('img', { loading: 'lazy', alt: vod.vod_name || '' });
+    loadPoster(poster, vod.vod_pic, vod.vod_name);
     const meta = el('div', { class: 'side-meta' },
-      el('div', { class: 'sm-poster' }, (() => {
-        const img = document.createElement('img');
-        img.loading = 'lazy';
-        img.src = vod.vod_pic || '';
-        img.alt = vod.vod_name || '';
-        attachImgFade(img);
-        return img;
-      })()),
+      el('div', { class: 'sm-poster' }, poster),
       el('div', { class: 'sm-info' },
         el('div', { class: 'sm-name', title: vod.vod_name || '' }, vod.vod_name || '未知影片'),
         el('div', { class: 'sm-src' },
@@ -160,7 +155,9 @@ function panLoginSet() {
 // 已知网盘站点把账号状态与详情重叠请求。普通站点待确认存在多条网盘线路时再请求。
 export function warmPanLogin(payload) {
   const label = [payload.siteKey, payload.siteName, payload.detailUrl?.split('?')[0], payload.resume?.lineName].join(' ');
-  if (String(payload.vodId || '').startsWith('ps:') || /玩偶|muou|push|盘搜|网盘|云盘|pansearch|pansoo|ypanso|jpan/i.test(label) || LINE_PAN_MAP.some(([re]) => re.test(label))) {
+  if (/^(?:ps|psr):/.test(String(payload.vodId || '')) ||
+      /玩偶|muou|push|盘搜|网盘|云盘|pansearch|panresource|pansoo|ypanso|jpan/i.test(label) ||
+      LINE_PAN_MAP.some(([re]) => re.test(label))) {
     panLoginSet();
   }
 }

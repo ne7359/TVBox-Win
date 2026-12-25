@@ -17,7 +17,7 @@ const internal=local('protocol');
 internal.register(require('electron').protocol);
 const errors=[];
 const events = [];
-const phases = { initCount: 0, resolves: 0, searches: 0, translations: 0, recommendedCategoryCalls: 0 };
+const phases = { initCount: 0, resolves: 0, searches: 0, translations: 0, recommendedCategoryCalls: 0, resourcePaging: false };
 let inPlayer = false;
 const sites=['a','b'].map(key=>({key,name:key,api:'/spider/'+key}));
 let configuredSites = sites, siteWrites = 0;
@@ -113,13 +113,16 @@ const stub=http.createServer(async(req,res)=>{
     out={pagecount:2,list:[{vod_id:tid,vod_name:url.split('/')[2]+'-'+tid+'-'+pg}]};
   }
   if (url === '/vod/') {
+    if (phases.cmsHome === 'failed') return res.writeHead(503).end();
+    if (phases.cmsHome === 'invalid') return res.end('<html>unexpected response</html>');
+    if (phases.cmsHome === 'empty') return res.end(JSON.stringify({class:[],list:[]}));
     const params=new URL(req.url,'http://localhost').searchParams;
     out={class:[{type_id:' ',type_name:'无效分类'},{type_id:8,type_name:'电影'}],list:[]};
     if (params.has('t')) out.list.push({vod_id:8,vod_name:'CMS-'+params.get('t')+'-'+params.get('pg')});
   }
   if (url.endsWith('/search')) {
     if (url.includes('/b/')) await delay(750);
-    out={list:url.includes('/b/')?[{vod_name:'A',vod_id:'A2'}]:[{vod_name:'A',vod_id:'A1'},{vod_name:'B',vod_id:'B1'}]};
+    out={list:url.includes('/b/')?[{vod_name:'A',vod_id:'A2',pic_url:'/assets/icon-192.png'}]:[{vod_name:'A',vod_id:'A1'},{vod_name:'B',vod_id:'B1'}]};
   }
   if (url === '/website/api/status' && inPlayer) {
     phases.statusAt = Date.now();
@@ -236,12 +239,34 @@ app.whenReady().then(async()=>{
   process.env.TVBOX_PRELOAD_AUTOSTART='0';
   process.env.SUBTITLECAT_BASE = 'http://127.0.0.1:' + preferred;
   process.env.GTX_BASE = process.env.SUBTITLECAT_BASE + '/translate';
+  const profile=local('profile').profile(root);
   const gateway=local('server');
-  await gateway.startServer({dataRoot:root});
+  await gateway.startServer({dataRoot:root,profile});
   assert.equal(gateway.BACKEND_URL,require('../lib/transport').ENGINE);
   const base=internal.ORIGIN;
-  session.defaultSession.protocol.handle('tvbox', req => {
-    if (phases.pgsCase && new URL(req.url).pathname === '/api/media_tracks') return internal.handle(new Request(base+'/api/test-pgs-tracks'));
+  session.defaultSession.protocol.handle('tvbox', async req => {
+    const pathname = new URL(req.url).pathname;
+    if (phases.pgsCase && pathname === '/api/media_tracks') return internal.handle(new Request(base+'/api/test-pgs-tracks'));
+    // 用户配置的网盘资源搜索使用本地分页夹具，不访问任何外部接口。
+    if (phases.resourcePaging && pathname === '/api/ext/spider/panresource/search') {
+      let pg = 1;
+      try { pg = Number((await req.json()).pg) || 1; } catch {}
+      const count = pg === 1 ? 10 : 5;
+      const body = {
+        list: Array.from({ length: count }, (_, index) => ({
+          vod_id: `psr:pager-${pg}-${index}`,
+          vod_name: `重复名称 ${pg}-${Math.floor(index / 2) + 1}`,
+          vod_remarks: '夸克网盘 · 2026-12-24'
+        })),
+        page: pg,
+        pagecount: 2,
+        total: 15,
+        limit: 10
+      };
+      return new Response(JSON.stringify(body), {
+        status: 200, headers: { 'Content-Type': 'application/json' }
+      });
+    }
     return internal.handle(req);
   });
   const retiredRequests = [];
@@ -252,7 +277,6 @@ app.whenReady().then(async()=>{
     cb({ cancel: !d.url.startsWith(base + '/') });
   });
   local('mpv').init(ipcMain,root);
-  const profile=local('profile').profile(root);
   ipcMain.on('app:profile',(e,r)=>{
     try {assert.equal(e.senderFrame,e.sender.mainFrame); e.returnValue=profile(r);}
     catch(err){console.error(err.message);e.returnValue={error:err.message};}
@@ -267,6 +291,7 @@ app.whenReady().then(async()=>{
     events.push(local('diagnostics').playbackLog(entry, 'test'));
     return true;
   });
+  local('source-import').initSourceImport({ipcMain});
   local('updater').init();
   local('downloads').initDownloads({session:session.defaultSession,ipcMain,root,baseURL:()=>base,downloadsDir:root});
   // 使用相同入口检查工作区和解包后的 lib 路径。Worker 只执行测试内联函数。
@@ -337,12 +362,37 @@ app.whenReady().then(async()=>{
   assert.equal(await run(main,"Object.keys(localStorage).filter(k=>k.startsWith('tvbox_popup_payload_')).length"),0);
   await run(main,`var q=document.querySelector('#searchInput');q.value='test';q.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));`);
   await until(main,"document.querySelectorAll('#searchGridHost .vcard').length===2 && document.querySelector('#searchHead').textContent.includes('共 2 部')");
-  await delay(500);
+  await until(main, "searchGridHost.querySelector('.poster img')?.naturalWidth===192 && !searchGridHost.querySelector('.poster img').dataset.fallbackApplied");
+  assert(await run(main, "searchGridHost.querySelectorAll('.vcard')[1].querySelector('.poster img').dataset.fallbackApplied==='1' && searchGridHost.querySelectorAll('.poster-missing')[1].textContent==='B'"));
   assert.deepEqual(await run(main,"[...document.querySelectorAll('#searchGridHost .vname')].map(x=>x.textContent)"),['A','B']);
   await run(main,"document.querySelector('#searchGridHost .vcard').click()");
   assert.equal(await run(main,"document.querySelectorAll('dialog .source-choice').length"),2);
   await run(main, "document.querySelector('dialog[open]').close()");
-  console.log('PASS home / grouped search / late replies / source selection');
+  console.log('PASS home / grouped search / late cover / missing poster title / source selection');
+  phases.resourcePaging = true;
+  await run(main, "document.querySelector('#btnAddSource').click();document.querySelector('#btnAddPanSearch').click()");
+  await until(main, "!!document.querySelector('#panSourceDialog[open]')");
+  await run(main, `(() => {
+    document.querySelector('#panSourceName').value='测试网盘资源';
+    document.querySelector('#panSourceBase').value='https://api.example';
+    document.querySelector('#panSourceSearchPath').value='/search?q={q}&page={page}';
+    document.querySelector('#panSourceLinkPath').value='/link';
+    document.querySelector('#btnPanSourceSave').click();
+  })()`);
+  await until(main, "sourceLabel.textContent==='测试网盘资源' && siteLabel.textContent==='测试网盘资源' && homeGridHost.textContent.includes('仅支持搜索') && !document.querySelector('#panSourceDialog')");
+  await run(main, `var q=document.querySelector('#searchInput');q.value='分页';q.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}))`);
+  await until(main, "searchGridHost.querySelectorAll('.vcard').length===10 && searchHead.textContent.includes('已加载 10 / 共 15 条') && searchHead.textContent.includes('第 1/2 页') && srcChips.classList.contains('hidden') && !!document.querySelector('#searchLoadMore') && [...searchGridHost.querySelectorAll('.site-tag')].every(x=>x.textContent==='测试网盘资源')");
+  await run(main, "document.querySelector('#searchLoadMore').click()");
+  await until(main, "searchGridHost.querySelectorAll('.vcard').length===15 && searchHead.textContent.includes('已加载 15 / 共 15 条') && searchHead.textContent.includes('第 2/2 页') && !document.querySelector('#searchLoadMore') && searchGridHost.querySelector('.search-page-end')?.textContent.includes('全部 15')");
+  phases.resourcePaging = false;
+  const storedSources = profile({ op: 'get', key: 'tvbox_user_sources' });
+  const storedActive = profile({ op: 'get', key: 'tvbox_active_source_idx' });
+  assert(profile({ op: 'put', key: 'tvbox_user_sources', revision: storedSources.revision,
+    value: [{ name: 'Node', url: 'builtin://node' }] }).ok);
+  assert(profile({ op: 'put', key: 'tvbox_active_source_idx', revision: storedActive.revision, value: 0 }).ok);
+  await main.loadURL(base+'/?boot=1');
+  await checkHomePreview('Demo', '推荐首页');
+  console.log('PASS configured pan search / pagination append / end state');
   const settings=windowForTest();
   await settings.loadURL(base+'/settings#tab=app');
   await until(settings,"!!document.querySelector('#opt-seekStep')");
@@ -483,6 +533,35 @@ app.whenReady().then(async()=>{
   assert.deepEqual(await run(main, menuNames), expectedMenu);
   await run(main, 'siteMenu.children[3].click()');
   assert(await run(main, "siteLabel.textContent==='示例站' && toastHost.textContent.includes('安卓 JAR')"));
+  // 走真实的本地 CMS 适配器，失败、格式错误与合法空首页不能互相混淆。
+  const actions = "Array.from(document.querySelectorAll('#viewHome .site-actions button'))";
+  const checkActions = async () => assert.deepEqual(await run(main, actions + '.map(b=>b.textContent)'), ['重新加载','切换站点','全网搜索']);
+  phases.cmsHome = 'failed';
+  await run(main, 'siteMenu.children[0].click()');
+  await until(main, "homeNotice.querySelector('.cache-notice')?.textContent.includes('HTTP 503')");
+  assert(await run(main, "homeGridHost.querySelector('.vname')?.textContent==='CMS-8-1' && infiniteSentinel.classList.contains('hidden')"));
+  // 相同故障，清除缓存后应明确显示错误，不能借用其他站点的影片。
+  await run(main, "localStorage.removeItem('tvboxw_home_cache_v1'); homeNotice.querySelector('.cache-notice button').click()");
+  await until(main, "homeNotice.querySelector('.site-error')?.textContent.includes('HTTP 503')");
+  console.log('PASS cached first category on 503 / cache disabled without valid snapshot');
+  assert(await run(main, "homeNotice.textContent.includes('站点请求失败') && !homeGridHost.querySelector('.empty')"));
+  await checkActions();
+  phases.cmsHome = 'invalid';
+  await run(main, actions + '[0].click()');
+  await until(main, "homeNotice.textContent.includes('站点数据解析失败')");
+  phases.cmsHome = 'empty';
+  await run(main, actions + '[0].click()');
+  await until(main, "homeGridHost.querySelector('.empty')?.textContent.includes('该站点首页暂无推荐内容')");
+  assert(await run(main, "!homeNotice.querySelector('.site-error') && !categoryBar.childElementCount"));
+  await checkActions();
+  await run(main, actions + '[1].click()');
+  assert(await run(main, "siteDrop.classList.contains('open')"));
+  await run(main, "siteBtn.click();" + actions + '[2].click()');
+  assert(await run(main, "navSearch.classList.contains('active') && document.activeElement===searchInput"));
+  delete phases.cmsHome;
+  await run(main, 'navHome.click();' + actions + '[0].click()');
+  await checkHomePreview('CMS-8-1', '电影');
+  console.log('PASS CMS request / parse failure / empty home / picker / search focus / reload');
   // 模拟旧版记住了安卓专用站。缓存启动也应优先选择可用站，并正常恢复用户选择的已适配站。
   const key = 'tvbox_active_site_key';
   assert(profile({ op: 'put', key, value: 'jar2', revision: profile({ op: 'get', key }).revision }).ok);
@@ -515,6 +594,7 @@ app.whenReady().then(async()=>{
   assert(await run(main, "siteDrop.classList.contains('open')"));
   await run(main, "siteBtn.click();homeNotice.querySelector('.site-error button').click()");
   await until(main, "homeGridHost.querySelector('.empty')?.textContent.includes('该分类下暂无内容')");
+  await checkActions();
   assert.deepEqual(await run(main, 'previewCalls'), ['tv','tv']);
   assert(await run(main, "!homeNotice.querySelector('.site-error')"));
   console.log('PASS category access error / site picker / retry same category / genuine empty list');

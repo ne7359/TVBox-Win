@@ -40,6 +40,28 @@ module.exports = function responseCache(BACKEND_URL, root) {
     return cached.buf;
   }
 
+  // 200 也可能是上游失败体：详情无选集/仅元数据、显式 error，或空列表超时提示。
+  // 这类响应若进缓存，后端启动或抖动时会被当成有效结果反复端给播放器。
+  function isCacheablePayload(backendPath, buf) {
+    let data;
+    try { data = JSON.parse(buf.toString('utf8')); } catch { return false; }
+    if (!data || typeof data !== 'object' || data.error) return false;
+    const detail = /\/detail$/.test(backendPath);
+    if (Array.isArray(data.list)) {
+      if (detail) {
+        if (!data.list.length) return false;
+        if (!data.list.some(item => typeof item?.vod_play_url === 'string' && item.vod_play_url.trim())) return false;
+      } else if (!data.list.length) {
+        const notice = data.msg || data.message;
+        if (typeof notice === 'string' && /timeout|超时|abort|network|失败|错误|不可用|无效|失效|过期|error|failed/i.test(notice)) return false;
+      }
+    } else if (detail) {
+      const notice = data.msg || data.message;
+      if (typeof notice === 'string' && /timeout|超时|abort|network|失败|错误|不可用|无效|失效|过期|error|failed/i.test(notice)) return false;
+    }
+    return true;
+  }
+
   function writeRespCache(key, ct, buf) {
     try {
       if (!buf || buf.length === 0 || buf.length > RESP_CACHE_MAX_BYTES) return;
@@ -124,7 +146,7 @@ module.exports = function responseCache(BACKEND_URL, root) {
         const cached = readRespCache(key);
         const bytes = respCacheBuf(cached);
         if (!bytes || !bytes.length) return false;
-        try { JSON.parse(bytes.toString('utf8')); } catch { return false; }
+        if (!isCacheablePayload(backendPath, bytes)) return false;
         send(200, cached.ct, state, bytes);
         return true;
       };
@@ -150,7 +172,7 @@ module.exports = function responseCache(BACKEND_URL, root) {
         stream.on('end', () => {
           if (!chunks || !size || !stream.complete) return;
           const buf = Buffer.concat(chunks, size);
-          try { JSON.parse(buf.toString('utf8')); } catch { return; }
+          if (!isCacheablePayload(backendPath, buf)) return;
           writeRespCache(key, ct, buf);
         });
         stream.pipe(res);
@@ -178,5 +200,5 @@ module.exports = function responseCache(BACKEND_URL, root) {
     req.on('error', () => res.destroy());
   }
 
-  return { cachedForward, pruneRespCache, isCacheableBackendPath };
+  return { cachedForward, pruneRespCache, isCacheableBackendPath, isCacheablePayload };
 };

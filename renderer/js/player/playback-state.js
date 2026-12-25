@@ -30,6 +30,18 @@ export function playbackFailure(kind, message) {
   return kind;
 }
 
+const TRANSIENT_DETAIL = /超时|timeout|abort|network|econn|socket|fetch|ENOTFOUND|EAI_AGAIN|ETIMEDOUT/i;
+
+// 后端会把瞬时故障放在 error、msg 或 message 中；只有尚未返回可用选集时才重试。
+export function detailFailureNotice(data) {
+  if (!data || typeof data !== 'object') return '';
+  const playable = Array.isArray(data.list) &&
+    data.list.some(item => typeof item?.vod_play_url === 'string' && item.vod_play_url.trim());
+  if (playable) return '';
+  const notice = data.error || data.msg || data.message;
+  return typeof notice === 'string' && TRANSIENT_DETAIL.test(notice) ? notice : '';
+}
+
 // 只使用接口明确返回的登录信号，不从站点名、空列表、影片简介或 403 推断。
 export function loginPrompt(data, site, stage = 'detail') {
   const vod = data?.list?.[0];

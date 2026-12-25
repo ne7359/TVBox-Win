@@ -23,7 +23,7 @@ export function openNative(video, state, media, onError) {
   const controller = new AbortController();
   const callbacks = new Map();
   let id, closed=false, callbackId=0, frames=0, loaded=false, paused=true, ended=false;
-  let current=0, duration=NaN, buffered=0, seeking=false, waiting=false, dropped=0;
+  let current=0, duration=NaN, buffered=0, waiting=false, dropped=0;
   let volume=video.volume, muted=video.muted, speed=video.playbackRate, pip;
   let width=0, height=0, tracks, pendingSeek, surfaceMode='d3d11';
   let levels=[], defaultLevel=-1, manualLevel=-1, subtitleId;
@@ -44,8 +44,7 @@ export function openNative(video, state, media, onError) {
     if (!Number.isFinite(t) || !id) return;
     ended=false;
     current=Math.max(0,Math.min(duration || Infinity,t));
-    pendingSeek=current;
-    seeking=true;
+    pendingSeek={target:current, restarted:false};
     emit('seeking');
     send('seek',current);
   }
@@ -94,7 +93,7 @@ export function openNative(video, state, media, onError) {
   }
   const overrides={
     play:{value:play}, pause:{value:pause}, requestPictureInPicture:{value:pictureInPicture},
-    paused:{get:()=>paused},ended:{get:()=>ended},seeking:{get:()=>seeking},
+    paused:{get:()=>paused},ended:{get:()=>ended},seeking:{get:()=>!!pendingSeek},
     readyState:{get:()=>!loaded?0:waiting?2:4},duration:{get:()=>duration},
     videoWidth:{get:()=>width},videoHeight:{get:()=>height},
     currentTime:{get:()=>current,set:seek},
@@ -152,11 +151,19 @@ export function openNative(video, state, media, onError) {
       emit('canplay');
       return;
     }
-    if (seeking) {
-      if (!event.ready || (Math.abs(event.time-pendingSeek)>2 && event.time<duration-1)) return;
-      seeking=false;
+    if (pendingSeek) {
+      const {target}=pendingSeek;
+      // 回拖时旧位置的片尾状态仍可能在途，不能用它完成定位或触发自动下一集。
+      const nearTarget=Number.isFinite(event.time) && Math.abs(event.time-target)<=2;
+      if (!nearTarget && (event.ended || event.time>=duration-1)) return;
+      // ready 只在 PLAYBACK_RESTART 当次为真。时间戳可能在后续状态中才接近目标，
+      // 每次重新定位都单独等待重启信号，不能沿用上一次的信号。
+      if (event.ready) pendingSeek.restarted=true;
+      if (!pendingSeek.restarted || !nearTarget) return;
+      pendingSeek=null;
       current=event.time;
       emit('seeked');
+      if (pendingSeek || closed) return;
     }
     current=event.time;
     if (waiting!==event.waiting) {
@@ -164,7 +171,7 @@ export function openNative(video, state, media, onError) {
       if (!paused) emit(waiting?'waiting':'playing');
     }
     emit('timeupdate');
-    if(event.ended && !ended && !seeking && !closed) {
+    if(event.ended && !ended && !pendingSeek && !closed) {
       ended=true; paused=true; emit('pause'); emit('ended');
     }
   });

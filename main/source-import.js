@@ -7,6 +7,7 @@ const { handleApp } = require('./protocol');
 const {
   fetchConfigDocument, parseConfigBuffer, remoteConfigUrl, subscriptionEntries
 } = require('../lib/sources/config');
+const { buildPanSourceConfig } = require('../lib/sources/pansearch');
 
 const MAX_FILE = 8 * 1024 * 1024;
 const MAX_BATCH = 16 * 1024 * 1024;
@@ -17,6 +18,12 @@ const MAX_ENTRIES = 512;
 // 内容 ID，不能根据渲染进程传来的路径去读取用户文件。
 function localId(json) {
   return 'tvbox-local://' + createHash('sha256').update(json).digest('hex');
+}
+
+function createPanSource(draft) {
+  const { name, config } = buildPanSourceConfig(draft);
+  const raw = JSON.stringify(config);
+  return { name, url: localId(raw), localConfig: config };
 }
 
 function readLocalConfig(profile, url) {
@@ -159,6 +166,10 @@ function initSourceImport({ ipcMain, choose = pickJson }) {
       return await previewSources({ filePaths: result.filePaths });
     } catch (err) { return { error: err.message }; }
   });
+  handleApp(ipcMain, 'app:create-pan-source', async (_event, draft) => {
+    try { return createPanSource(draft); }
+    catch (err) { return { error: err.message }; }
+  });
 }
 
-module.exports = { initSourceImport, previewSources, readLocalConfig, localId };
+module.exports = { initSourceImport, previewSources, readLocalConfig, localId, createPanSource };

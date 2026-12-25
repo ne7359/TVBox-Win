@@ -8,6 +8,7 @@ const { serveDirectCacheRange, pushStreamCache } = require('./stream-cache');
 const { subtitleTapFor } = require('./taps');
 const { isBackendProxyStreamUrl, streamDebug, runtime } = require('./runtime');
 const { requestStream } = require('./outbound');
+const { accelerateTail } = require('./hls-tail');
 const { randomUUID } = require('node:crypto');
 
 // 上游连接复用：HLS 一个视频几十段，每段省一次 TCP+TLS 握手（约 100-300ms/段）
@@ -113,6 +114,9 @@ function handleStreamProxy(req, res, targetUrl, customHeadersStr, redirectDepth 
   }
   const params = new URL(req.url, 'http://localhost').searchParams;
   const kind = params.get('hls');
+  if (kind === 'playlist' && !headers.range && !headers['accept-encoding']) {
+    headers['accept-encoding'] = 'gzip, deflate, br';
+  }
   group ||= '@' + (params.get('net') || randomUUID()).slice(0,64);
   const controller = new AbortController();
   const cleanup = () => controller.abort();
@@ -129,7 +133,7 @@ function handleStreamProxy(req, res, targetUrl, customHeadersStr, redirectDepth 
     agent: upstreamAgents[parsedUrl.protocol.replace(':', '')],
     timeout: UPSTREAM_TIMEOUT,
     headers: { ...headers, host: parsedUrl.host }
-  }, { group, kind, tag:reqTag }).then(({ response:proxyRes, body }) => {
+  }, { group, kind, tag:reqTag }).then(({ response:proxyRes, body, readRange }) => {
     if (res.destroyed || controller.signal.aborted) return proxyRes.destroy();
     streamDebug(`${reqTag} response ${proxyRes.statusCode} ct=${proxyRes.headers['content-type'] || ''} cl=${proxyRes.headers['content-length'] || '-'} cr=${(proxyRes.headers['content-range'] || '-').slice(0, 40)}`);
     if ([301, 302, 303, 307, 308].includes(proxyRes.statusCode) && proxyRes.headers.location) {
@@ -216,12 +220,15 @@ function handleStreamProxy(req, res, targetUrl, customHeadersStr, redirectDepth 
     const crStart = /bytes\s+(\d+)-/i.exec(proxyRes.headers['content-range'] || '');
     let offset = proxyRes.statusCode === 206 ? (crStart ? Number(crStart[1]) : Math.max(0, rangeStart)) : 0;
     const header = media && !offset ? createAudioHeader(audioTrack) : null;
-    proxyRes.on('data', chunk => {
+    const stream = !header && kind === 'asset' && !headers.range && req.headers['x-tvbox-vod-duration']
+      ? accelerateTail(proxyRes, {duration:Number(req.headers['x-tvbox-vod-duration']), group,
+        signal:controller.signal, readRange}) : proxyRes;
+    stream.on('data', chunk => {
       runtime.streamBytes += chunk.length;
       if (media) subtitleTapFor(cacheKey)?.feed(offset, chunk);
       offset += chunk.length;
     });
-    proxyRes.on('error', () => { if (!res.destroyed) res.destroy(); });
+    stream.on('error', () => { if (!res.destroyed) res.destroy(); });
     res.writeHead(proxyRes.statusCode, resHeaders);
     if (header) {
       // 使用同一条 pipe 链保序并传递背压，避免首部还在排队时后续数据先发。
@@ -233,7 +240,7 @@ function handleStreamProxy(req, res, targetUrl, customHeadersStr, redirectDepth 
       proxyRes.pipe(selected).pipe(res);
       return;
     }
-    proxyRes.pipe(res);
+    stream.pipe(res);
   }).catch(err => {
     if (res.destroyed || controller.signal.aborted) return;
     streamDebug(reqTag+' upstream error: '+err.message);

@@ -5,12 +5,85 @@ const http = require('node:http');
 const { once } = require('node:events');
 const { fetch, listen, base } = require('./pipe-fixture.cjs');
 const transport = require('../lib/transport');
-const { network, NetworkPaths, external } = require('../lib/network-paths');
+const { network, NetworkPaths, external, tunnelAddresses } = require('../lib/network-paths');
 const { needsGateway, nativeHlsPlan, requestStream } = require('../main/gateway/outbound');
 const { handleStreamProxy } = require('../main/gateway/proxy');
 const a = '192.0.2.11', b = '192.0.2.12';
 const snapshot = () => ({ interfaces:[a,b].map(address=>({address,family:4})), servers:['198.18.0.2'] });
 process.env.TVBOX_OUTBOUND_PROXY = 'off';
+
+test('TUN DNS 保留系统、已配置代理和非隧道网卡，遵守 NO_PROXY', t=>{
+  const { TVBOX_OUTBOUND_PROXY, NO_PROXY } = process.env;
+  t.after(()=>{
+    process.env.TVBOX_OUTBOUND_PROXY = TVBOX_OUTBOUND_PROXY;
+    if (NO_PROXY === undefined) delete process.env.NO_PROXY;
+    else process.env.NO_PROXY = NO_PROXY;
+  });
+  process.env.TVBOX_OUTBOUND_PROXY = 'http://127.0.0.1:7898';
+  process.env.NO_PROXY = 'direct.example';
+  const state = snapshot();
+  state.interfaces.push({address:'198.18.0.1',family:4,pointToPoint:true,cidr:'198.18.0.1/30'});
+  let now = 0;
+  const p = new NetworkPaths({inspect:()=>state,now:()=>now});
+  const kinds = host => p.plan(host).map(r=>r.kind);
+  assert.deepEqual(kinds('media.example'),['system','proxy','interface','interface']);
+  assert.equal(p.tunnel,true);
+  assert.deepEqual(kinds('direct.example'),['system','interface','interface']);
+  assert.deepEqual(p.plan('direct.example')[1].servers,[]);
+  assert.deepEqual(kinds('198.18.0.3'),['system']);
+  assert.deepEqual(kinds('203.0.113.1'),['system','proxy','interface','interface']);
+  state.interfaces.pop();
+  now += 3100;
+  assert.deepEqual(kinds('media.example'),['system','proxy','interface','interface']);
+  assert.equal(p.tunnel,false);
+});
+
+test('按实际前缀识别跨 /24 的自定义 DNS 和 IPv6，排除普通 LAN 和子网外地址',()=>{
+  for (const [cidr,server,expected] of [
+    ['10.72.0.1/20','10.72.12.4',true], ['10.72.0.1/30','10.72.0.9',false],
+    ['fd12:ac::1/64','fd12:ac::53',true], ['fd12:ac::1/64','fd12:ad::53',false]
+  ]) {
+    const address = cidr.split('/')[0];
+    const nic = {address,cidr,family:address.includes(':')?6:4,pointToPoint:true};
+    const state = {interfaces:[...snapshot().interfaces,nic],servers:[server]};
+    const plan = ()=>new NetworkPaths({inspect:()=>state}).plan('tv.example');
+    assert.equal(plan().length,expected ? 3 : 4);
+    nic.pointToPoint=false;
+    assert.equal(plan().length,4);
+  }
+});
+
+test('虚拟网卡需赢得默认路由或同时接管两条半网路由',async()=>{
+  const vpn = {index:5,virtual:true,cost:20,prefix:'0.0.0.0/0',addresses:[b]};
+  const lan = {...vpn,index:3,virtual:false,cost:10,addresses:[a]};
+  const half = {...vpn,prefix:'0.0.0.0/1'};
+  assert.deepEqual([...tunnelAddresses([vpn,lan,half])],[]);
+  assert.deepEqual([...tunnelAddresses([lan,{...vpn,cost:1}])],[b]);
+  const routes = [lan,half,{...vpn,prefix:'128.0.0.0/1'}];
+  const state = snapshot();
+  state.servers = ['9.9.9.9'];
+  let now = 100;
+  const p = new NetworkPaths({inspect:()=>state,now:()=>now,readRoutes:async()=>tunnelAddresses(routes)});
+  const plan = ()=>p.plan('tv.example').map(r=>r.id);
+  assert.deepEqual(plan(),['system',a,b]);
+  await p.pendingRoutes;
+  assert.deepEqual(plan(),['system',a]);
+  assert.equal(p.tunnel,true);
+  routes.pop();
+  now += 61000;
+  plan();
+  await p.pendingRoutes;
+  assert.deepEqual(plan(),['system',a,b]);
+  now += 61000;
+  routes.push(vpn);
+  vpn.cost=1;
+  plan();
+  state.servers=[];
+  now += 3100;
+  plan();
+  await p.pendingRoutes;
+  assert.deepEqual(plan(),['system',a,b]);
+});
 
 test('按实时网卡、DNS、代理变化重建候选，去重并隔离本地地址', () => {
   let now = 0;
@@ -107,7 +180,13 @@ async function fixture(t, serve) {
   });
   await listen(gateway, base);
   const request = transport.request;
-  t.mock.method(network,'inspect',snapshot);
+  t.mock.method(network,'inspect',()=>{
+    const state = snapshot();
+    state.interfaces[0].pointToPoint = true;
+    state.servers = ['9.9.9.9'];
+    return state;
+  });
+  if (network.readRoutes) t.mock.method(network,'readRoutes',async()=>new Set());
   network.fingerprint = '';
   network.nextCheck = 0;
   t.mock.method(transport,'request',(url,options,cb)=>{
@@ -147,6 +226,23 @@ test('未见过的域名从 403 和无效清单恢复，子清单、密钥和跨
   assert.deepEqual(calls.map(c=>c[2]),['system',a,b,b,b,b,'system',a,a]);
   assert.equal(calls[4][0],'keys.example');
   assert.equal(calls[5][0],'cdn.example');
+});
+
+test('大清单协商压缩后仍能正确重写，视频片段不发送清单压缩头', {timeout:5000},async t=>{
+  const {gzipSync}=require('node:zlib');
+  await fixture(t,(req,res)=>{
+    if(req.url==='/list.m3u8'){
+      assert.match(req.headers['accept-encoding'],/gzip/);
+      return res.writeHead(200,{'content-encoding':'gzip','content-type':'application/vnd.apple.mpegurl'})
+        .end(gzipSync('#EXTM3U\n#EXTINF:4,\nclip.ts\n#EXT-X-ENDLIST\n'));
+    }
+    assert.equal(req.headers['accept-encoding'],undefined);
+    res.end('media');
+  });
+  const url=base+'/api/stream?url='+encodeURIComponent('https://compressed.example/list.m3u8')+'&hls=playlist';
+  const body=await (await fetch(url)).text();
+  assert.match(body,/^#EXTM3U/);
+  assert.equal(await (await fetch(base+body.split('\n')[2])).text(),'media');
 });
 
 test('正常路径不做额外探测，404 不重复，所有路径失败后原样返回最后状态', {timeout:5000},async t=>{

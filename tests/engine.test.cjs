@@ -27,3 +27,22 @@ test('同一播放选择只切换每种输出和解码方式一次，手动 MPV 
   assert.deepEqual(next(null,{started:false}),{browser:true});
   assert.deepEqual(next(null,{decoder:'software'}),{browser:true});
 });
+test('HEVC/4K 自动走 libmpv，Chromium 解码失败自动切换且不循环',async()=>{
+  const {chooseEngine,recoverEngine,isHevcLikely}=await engine;
+  assert.equal(isHevcLikely('https://cdn.example/movie.2160p.HEVC.mkv'),true);
+  assert.equal(isHevcLikely('原盘 4K'),true);
+  assert.equal(isHevcLikely('https://cdn.example/movie.1080p.h264.mp4'),false);
+  const pick=overrides=>chooseEngine({native:true,preference:'browser',hls:false,
+    media:'https://video.invalid/movie.mkv',...overrides});
+  assert.equal(pick({}),'browser');
+  assert.equal(pick({hevc:true}),'mpv');
+  assert.equal(pick({recovery:{forceMpv:true}}),'mpv');
+  // 私有头 HLS 防泄漏不被 HEVC 越过；mpv 已失败（browser 恢复）不切回防循环
+  assert.equal(pick({hevc:true,hls:true,media:'https://video.invalid/x.m3u8',headers:{Cookie:'p'}}),'browser');
+  assert.equal(pick({hevc:true,recovery:{browser:true}}),'browser');
+  assert.equal(pick({hevc:true,native:false}),'browser');
+  // HEVC 起播前 mpv 失败：先降级软解重试，再退 Chromium
+  const soft=recoverEngine({reason:'error',started:false,preference:'auto',shared:true,recovery:{},hevc:true});
+  assert.deepEqual(soft,{software:true});
+  assert.deepEqual(recoverEngine({reason:'error',started:false,preference:'auto',shared:true,recovery:soft,hevc:true}),{software:true,browser:true});
+});

@@ -134,6 +134,10 @@
           <input type="file" id="localSrcFile" accept=".json,application/json" hidden>
         </div>
         <div class="muted tip">多仓导入：填多仓地址后点「多仓导入」，每个子仓会成为一个独立源，可单独启用/更新。中文名.json：可直接填 http://服务器/pi/饭太硬.json 这类地址（名称自动取文件名），也可「导入本地文件」选择本机的中文名 .json（多仓文件会自动展开，单仓文件内容保存在本机）。</div>
+        <div class="row wrap" style="margin-top:10px">
+          <button class="btn" id="btnAddPanSource">配置网盘资源</button>
+          <span class="muted" style="font-size:12px">网盘资源搜索接口由您自行配置（基础地址、搜索/详情/取链路径），保存后成为一个独立源。</span>
+        </div>
       </div>
       <div class="card">
         <div class="card-head"><h3>播放偏好</h3></div><div id="playOptions"></div>

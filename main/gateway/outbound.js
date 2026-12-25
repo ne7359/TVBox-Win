@@ -3,6 +3,7 @@ const { once } = require('node:events');
 const transport = require('../../lib/transport');
 const { network, external, retryStatus } = require('../../lib/network-paths');
 const { streamDebug } = require('./runtime');
+const { decodeBody } = require('../../lib/response-body');
 
 // libmpv 自行请求公开清单。虚拟地址环境和近期必须换路的站点直接交给网关。
 function needsGateway(hostname) {
@@ -32,7 +33,9 @@ async function readPlaylist(response) {
     if (size > 2 * 1024 * 1024) throw Error('HLS playlist too large');
     chunks.push(chunk);
   }
-  const body = Buffer.concat(chunks).toString('utf8').trimStart();
+  // 播放前必须先读完整张清单。只对清单解压，压缩前后都限制在 2 MiB。
+  const decoded = await decodeBody(Buffer.concat(chunks), response.headers['content-encoding'], 2 * 1024 * 1024);
+  const body = decoded.toString('utf8').trimStart();
   if (!/^#EXTM3U(?:\s|$)/.test(body)) throw Error('Invalid HLS playlist');
   return body;
 }
@@ -61,7 +64,8 @@ async function requestStream(target, options, { group, kind, tag }, paths = netw
     const timeout = last ? options.timeout : Math.min(4500,options.timeout,Math.floor(40000/routes.length));
     let response;
     try {
-      response = await open(target, { ...options, ...paths.options(route,target.protocol==='https:'), timeout },timeout);
+      const connection = { ...options, ...paths.options(route,target.protocol==='https:'), timeout };
+      response = await open(target, connection, timeout);
       const status = response.statusCode;
       streamDebug(tag+' path='+route.kind+' attempt='+(i+1)+'/'+routes.length+' status='+status);
       if (retryStatus(status) && !internal) {
@@ -85,7 +89,13 @@ async function requestStream(target, options, { group, kind, tag }, paths = netw
         });
       }
       if (!internal) paths.accept(host,route,group);
-      return { response, body };
+      // 只在原地址、同一网络路径单次请求，不复用换路逻辑或跟随额外重定向。
+      const readRange = kind === 'asset' && !internal && !options.headers?.range
+        ? (start, end, etag, signal) => open(target, {
+          ...connection, signal, timeout:5000, headers:{...connection.headers,
+            range:'bytes=' + start + '-' + end, 'if-range':etag, 'accept-encoding':'identity'}
+        }, 5000) : null;
+      return { response, body, readRange };
     } catch (error) {
       response?.destroy();
       if (options.signal.aborted) throw error;

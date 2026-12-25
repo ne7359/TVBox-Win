@@ -21,14 +21,18 @@ const gateway = local('server');
 const mpv = local('mpv');
 const transport = require(path.join(project,'lib/transport'));
 const requested=[];
+const fragments=[];
+let checkResume=false;
 const cdn = http.createServer((req,res)=>{
   const name=path.basename(req.url);
   if(name==='broken.m3u8') return res.writeHead(200,{'content-type':'application/vnd.apple.mpegurl'})
     .end('#EXTM3U\n#EXT-X-TARGETDURATION:4\n#EXTINF:4,\nmissing.ts\n#EXT-X-ENDLIST\n');
   if (!/^(master|index[01])\.m3u8$|^s[01]_\d+\.ts$/.test(name)) return res.writeHead(404).end();
+  if (checkResume && name.endsWith('.ts')) fragments.push(name);
   const data=fs.readFileSync(path.join(dir,name));
   res.writeHead(200,{'content-type':name.endsWith('.ts')?'video/mp2t':'application/vnd.apple.mpegurl'});
-  res.end(data);
+  if(checkResume && name.endsWith('.ts')) setTimeout(()=>res.end(data),210);
+  else res.end(data);
 });
 const backend = http.createServer(async(req,res)=>{
   const parts=[];
@@ -94,6 +98,15 @@ async function test(){
       await until("document.title.includes('单档') && video.currentTime>.2 && video.videoHeight===180 && !btnQuality.offsetWidth && !qualityMenu.offsetWidth");
       console.log('PASS',playerEngine,'HLS variants, resolution, pause, resume, auto and single-level cleanup');
       if (playerEngine==='browser') {
+        const resume={...payload, vodId:'resume', startSeek:12.5, ep:eps[1], lines:[{name:'测试',eps:[eps[1]]}]};
+        checkResume=true;
+        await win.loadURL('tvbox://app/player.html?v=resume#p='+encodeURIComponent(Buffer.from(JSON.stringify(resume)).toString('base64')));
+        await until('video.currentTime>14.6 && !video.seeking && video.getVideoPlaybackQuality().totalVideoFrames>25');
+        checkResume=false;
+        assert.equal(fragments[0],'s0_06.ts',fragments.join(','));
+        assert.equal(new Set(fragments).size,fragments.length,fragments.join(','));
+        assert(fragments.length>=4);
+        console.log('PASS HLS resume starts with target fragment and reuses upcoming fragments',fragments.join(','));
         const lines=['missing.m3u8','broken.m3u8','index1.m3u8'].map((id,i)=>({name:'线路'+i,eps:[{id,name:'正片'}]}));
         const retry={...payload,vodId:'retry',lines,ep:lines[0].eps[0]};
         requested.length=0;

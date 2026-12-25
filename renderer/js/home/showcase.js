@@ -1,17 +1,14 @@
-import { el, fmtTime, attachImgFade } from '../ui.js';
+import { el, fmtTime, loadPoster } from '../ui.js';
 import { I } from '../icons.js';
-import { posterUrl, searchTitle } from '../spider.js';
+import { posterSource, searchTitle } from '../spider.js';
 
 const arrow = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 5 7 7-7 7"/></svg>';
 const num = i => String(i).padStart(2, '0');
 const icon = svg => el('span', { class: 'feature-icon', 'aria-hidden': 'true', html: svg });
 // 仅裁剪焦点位文案，保留原始条目供详情与播放使用。
 export const clean = value => String(value ?? '').slice(0, 2000).replace(/<[^<>]*>|&nbsp;/gi, ' ').replace(/\s+/g, ' ').trim();
-function cover(url) {
-  const img = el('img', { alt: '', decoding: 'async' });
-  attachImgFade(img);
-  img.src = posterUrl(url);
-  return img;
+function cover(url, onExhausted) {
+  return loadPoster(el('img', { decoding: 'async' }), url, '', onExhausted);
 }
 
 // 焦点位只使用本页已有的影片与图片。切换排版不请求站点，也不改变海报墙顺序。
@@ -27,14 +24,13 @@ export function createShowcase(host, actions) {
     const n = items.length;
     const name = clean(item.vod_name);
     const move = i => { index = (i + n) % n; draw(); };
-    const poster = cover(item.vod_pic);
-    poster.addEventListener('error', () => {
+    const poster = cover(item.vod_pic, () => {
       if (!host.contains(poster)) return;
       unavailable.add(item.vod_pic);
       items = items.filter(x => !unavailable.has(x.vod_pic));
       if (index >= items.length) index = 0;
       draw();
-    }, { once: true });
+    });
     const findOnly = !!searchTitle(item);
     const main = el('button', { class: 'focus-cover', title: (findOnly ? '搜索 ' : '播放 ') + name, 'data-feature': 'main', onclick: () => actions.play(item, site, source) }, poster);
     const deck = el('div', { class: 'focus-deck' }, main);
@@ -88,7 +84,7 @@ export function createShowcase(host, actions) {
       const seen = new Set();
       items = [];
       for (const x of list) {
-        if (!x?.vod_pic || !x.vod_name || x.vod_id == null || seen.has(x.vod_pic)) continue;
+        if (!posterSource(x?.vod_pic) || !x.vod_name || x.vod_id == null || seen.has(x.vod_pic)) continue;
         items.push(x);
         seen.add(x.vod_pic);
         if (items.length === 5) break;
