@@ -1,7 +1,7 @@
 {
   "name": "tvbox-win",
   "productName": "QTM影视",
-  "version": "1.9.3",
+  "version": "1.9.2",
   "description": "QTM影视：TVBox 影视聚合桌面版（Electron + libmpv 双内核 · 内部管道通信，独立 exe 单文件运行）",
   "main": "main/main.js",
   "author": "QTM影视",
