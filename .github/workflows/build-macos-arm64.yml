@@ -5,12 +5,13 @@ on:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true   # 新触发时自动取消同分支的旧任务，避免长时间排队等待
 
 jobs:
   build-macos-Arm64:
-    runs-on: macos-latest
-    timeout-minutes: 30
+    # runs-on: macos-latest
+    runs-on: macos-15
+    timeout-minutes: 60      # 排队慢 + 编译打包耗时，放宽到 60 分钟
     steps:
       - name: Checkout
         uses: actions/checkout@v4
