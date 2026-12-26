@@ -21,6 +21,18 @@ body { background: var(--bg-1); }
 .stage.hide-cursor { cursor: none; }
 .stage.hide-cursor .ctrls { cursor: default; }
 
+.media-frame {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: 100%; height: 100%;
+  overflow: hidden;
+  background: #000;
+  scale: var(--flip-x, 1) var(--flip-y, 1);
+}
+.media-frame.flip-h { --flip-x: -1; }
+.media-frame.flip-v { --flip-y: -1; }
+
 .mpv-output {
   position: absolute;
   inset: 0;
@@ -37,6 +49,8 @@ body { background: var(--bg-1); }
   object-fit: contain;
   transition: transform 0.3s;
 }
+.media-frame[data-fit="cover"] :is(#video, .mpv-output) { object-fit: cover; }
+.media-frame[data-fit="stretch"] :is(#video, .mpv-output) { object-fit: fill; }
 #video.rot90 { transform: rotate(90deg) scale(var(--rot-scale, 1)); }
 #video.rot180 { transform: rotate(180deg); }
 #video.rot270 { transform: rotate(270deg) scale(var(--rot-scale, 1)); }
@@ -149,6 +163,27 @@ body { background: var(--bg-1); }
   display: none !important;
 }
 
+/* 控制条收起或关闭时保留一条 2px 进度，避免看电影时完全失去位置感。 */
+.mini-progress {
+  position: absolute;
+  left: 0; right: 0; bottom: 0;
+  height: 2px;
+  z-index: 5;
+  pointer-events: none;
+  background: rgba(255, 255, 255, 0.14);
+  opacity: 0;
+  transition: opacity var(--dur-2) var(--ease-out);
+}
+.ctrls.control-off + .mini-progress,
+.ctrls.away + .mini-progress { opacity: 1; }
+#miniProgressPlayed {
+  width: 100%; height: 100%;
+  background: var(--accent);
+  transform: scaleX(0);
+  transform-origin: left center;
+  will-change: transform;
+}
+
 .progress-wrap { position: relative; padding: 6px 0 8px; cursor: pointer; }
 .progress {
   position: relative;
@@ -247,6 +282,12 @@ body { background: var(--bg-1); }
 #qualityMenu .cm-item::before { content: ''; width: 13px; color: var(--accent); }
 #qualityMenu .cm-item.active::before { content: '✓'; }
 #qualityMenu .quality-detail { color: var(--text-3); font-size: 11.5px; }
+#viewMenu { min-width: 244px; }
+#viewMenu .view-choice::before { content: ''; width: 13px; color: var(--accent); }
+#viewMenu .view-choice.active::before { content: '✓'; }
+#viewMenu .view-detail { color: var(--text-3); font-size: 11.5px; }
+#viewMenu .view-section { margin-top: 8px; padding-top: 10px; border-top: 1px solid var(--line); }
+#viewMenu .view-action { color: var(--text-1); }
 
 .time-label {
   font-size: 12.5px;

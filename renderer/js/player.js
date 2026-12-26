@@ -14,6 +14,7 @@ import { initPlaylist, preferLinesByLogin, warmPanLogin } from './player/playlis
 import { adjacentLine, initialCmsLine } from './player/cms-lines.js';
 import { createTrackProbe } from './player/track-probe.js';
 import { initQualityMenu } from './player/quality.js';
+import { initViewMenu } from './player/view.js';
 
 import { createPlaybackMonitor, createKeySeek, launchOffset, isPanProxy } from './player/playback-monitor.js';
 import { readPayload } from './player-context.js';
@@ -41,6 +42,7 @@ if (window.__bootGuard !== false) {
 import { createEngine, chooseEngine, recoverEngine, isHevcLikely } from './player/engine.js';
 const video = $('#video');
 const stage = $('#stage');
+const mediaFrame = $('#mediaFrame');
 
 const S = {
   lines: payload && payload.lines || [],
@@ -78,6 +80,7 @@ const S = {
 
 const work = { siteKey: S.siteKey, vodId: S.vodId, sourceId: payload?.sourceId || '' };
 S.vod.vod_pic = posterSource(S.vod) || store.findSavedPoster(work);
+if (payload?.live || S.siteKey === '__lives__') $('#miniProgress').classList.add('hidden');
 
 // 有些站点只在列表中提供海报。登录提示和详情重试也不能用空图片覆盖它。
 function applyDetail(vod) {
@@ -196,7 +199,7 @@ const PLAYER_UI_TARGETS = {
   prevNext: ['#btnPrev', '#btnNext'], volume: ['.vol-wrap'], time: ['#timeLabel'],
   audio: ['#btnAudio'], subtitle: ['#btnSub'],
   speed: ['#btnSpeed'], skip: ['#btnSkip'], decode: ['#btnDecode'], pip: ['#btnPip'], shot: ['#btnShot'], rotate: ['#btnRotate'],
-  fullscreen: ['#btnFs'],
+  fullscreen: ['#btnFs'], view: ['#btnView'], miniProgress: ['#miniProgress'],
   titlebar: ['#ptb'], pin: ['#btnPin'], info: ['#btnInfo'], panel: ['#btnPanel']
 };
 let playerUiHideMs = 2800;
@@ -606,6 +609,10 @@ function mountStream(gen, startSeek, useHls, extSubs, paused, driver, recovery) 
   engine.mount(driver,{signal,url:proxyUrl,hls:useHls,ready:onCanPlay,
     startPosition:startSeek, live, diagnose:fields=>logDiag(fields, metrics),
     canChangeLine:()=>!S.canplayed && !payload.live && S.siteKey!=='__lives__' && findNextUntriedLine()>=0,
+    notice(text) {
+      if (!S.canplayed) setLoadText(text);
+      else showOsd(text);
+    },
     error:driver==='mpv'?nativeError:browserError,
     monitor:{
       log:fields=>logDiag({...fields,kind:S.remuxActive?'remux':'native',
@@ -1006,8 +1013,10 @@ function cycleAudioTrack() {
 // ===================== 菜单 =====================
 function closeMenus() {
   const open = $$('.ctx-menu:not(.hidden)');
-  open.forEach(m => m.classList.add('hidden'));
-  $('#btnQuality').setAttribute('aria-expanded', 'false');
+  open.forEach(m => {
+    m.classList.add('hidden');
+    document.querySelector(`[aria-controls="${m.id}"]`)?.setAttribute('aria-expanded', 'false');
+  });
   if (open.length) pokeUI();
 }
 document.addEventListener('mousedown', (e) => {
@@ -1255,10 +1264,12 @@ function updateProgressUI() {
     $('#timeLabel').textContent = `${fmtTime(video.currentTime)} / ${fmtTime(d)}`;
     const end = prebuffer.bufferedEnd();
     $('#pgBuffer').style.width = Math.min(100, end / d * 100) + '%';
+    $('#miniProgressPlayed').style.transform = `scaleX(${Math.max(0, Math.min(1, video.currentTime / d))})`;
   } else {
     $('#pgBuffer').style.width = '0%';
     $('#pgPlayed').style.width = '0%';
     $('#pgKnob').style.left = '0%';
+    $('#miniProgressPlayed').style.transform = 'scaleX(0)';
     $('#timeLabel').textContent = payload?.live || S.siteKey === '__lives__' ? '直播 / 实时' : '00:00 / --:--';
   }
 }
@@ -1504,8 +1515,8 @@ function takeScreenshot() {
 
 // 旋转
 $('#btnRotate').addEventListener('click', rotate);
-function rotate() {
-  S.rot = (S.rot + 90) % 360;
+function setRotation(deg, announce = true) {
+  S.rot = ((Number(deg) || 0) % 360 + 360) % 360;
   video.classList.remove('rot90', 'rot180', 'rot270');
   if (S.rot === 90) {
     video.classList.add('rot90');
@@ -1516,9 +1527,12 @@ function rotate() {
     video.classList.add('rot270');
     video.style.setProperty('--rot-scale', String(stage.clientHeight / Math.max(1, stage.clientWidth)));
   }
-  showOsd(`画面旋转 ${S.rot}°`);
+  if (announce) showOsd(`画面旋转 ${S.rot}°`);
   S.mpv?.resize();
   subtitles.syncRotation();
+}
+function rotate() {
+  setRotation(S.rot + 90);
 }
 
 // 全屏
@@ -1538,11 +1552,15 @@ document.addEventListener('fullscreenchange', () => {
 });
 
 // 单击 / 双击：控制条已隐藏时单击先唤出控制条与顶部条，不暂停；已显示时单击暂停/播放
-video.addEventListener('click', () => {
+stage.addEventListener('click', (e) => {
+  if (e.target.closest('#ctrls, .ctx-menu, #playInfo, .center-box, #centerNote')) return;
   if ($('#ctrls').classList.contains('away')) { pokeUI(); return; }
   togglePlay();
 });
-video.addEventListener('dblclick', toggleFullscreen);
+stage.addEventListener('dblclick', (e) => {
+  if (e.target.closest('#ctrls, .ctx-menu, #playInfo, .center-box, #centerNote')) return;
+  toggleFullscreen();
+});
 
 // 控制条自动隐藏
 let hideTimer = 0;
@@ -1569,6 +1587,18 @@ document.addEventListener('mousemove', pokeUI);   // 顶部条/选集面板上�
 stage.addEventListener('mousedown', pokeUI);
 applyPlayerUi();
 
+initViewMenu({
+  stage, frame: mediaFrame,
+  load: () => store.getPlayerView(),
+  save: value => store.savePlayerView(value),
+  toggleMenu, closeMenus, showOsd,
+  onChange() {
+    S.mpv?.resize();
+    subtitles.syncRotation();
+  },
+  onRotate: rotate,
+  onReset: () => setRotation(0, false)
+});
 const attachQuality = initQualityMenu({ toggleMenu, closeMenus, showOsd, onNativeChange() {
   $('#btnAudio').classList.toggle('hidden', S.audioTracks.length < 2);
   renderAudioMenu();
@@ -1579,7 +1609,7 @@ const attachQuality = initQualityMenu({ toggleMenu, closeMenus, showOsd, onNativ
 window.addEventListener('keydown', (e) => {
   const tag = document.activeElement && document.activeElement.tagName;
   if (/input|textarea/i.test(tag || '')) return;
-  if (e.key === ' ' && document.activeElement?.closest('#qualityMenu')) return;
+  if (e.key === ' ' && document.activeElement?.closest('.ctx-menu')) return;
   // 带 Ctrl/Alt/Meta 的组合键不抢：Ctrl+C 复制、Ctrl+S 保存等系统习惯
   // 操作不再误触单键快捷键（此前 Ctrl+C 会调出字幕菜单，实测反馈）
   if (e.ctrlKey || e.altKey || e.metaKey) return;
@@ -1608,6 +1638,7 @@ window.addEventListener('keydown', (e) => {
     case 'm': case 'M': setVolume(video.muted || video.volume === 0 ? lastVolume : 0); break;
     case 's': case 'S': takeScreenshot(); break;
     case 'r': case 'R': rotate(); break;
+    case 'v': case 'V': $('#btnView').click(); break;
     case 'w': case 'W': toggleWebFs(); break;
     case 'i': case 'I': $('#btnPip').click(); break;
     case 'd': case 'D': downloadCurrent(); break;
@@ -1854,7 +1885,20 @@ async function bootstrap() { window.__bootDone = true;
 
 const toggleStats = infoPanel(video, S, () => ({
   line: currentLine()?.name, buffered: prebuffer.bufferedEnd(), local: ExtAudio.on, scheduled: !!ExtAudio.nextStart, sub: S.subName,
-  codec: engine.hls?.levels?.[engine.hls.currentLevel]?.videoCodec || S.videoCodec?.replace(/^V_MPEG[4H]\/ISO\//, '')
+  codec: engine.hls?.levels?.[engine.hls.currentLevel]?.videoCodec || S.videoCodec?.replace(/^V_MPEG[4H]\/ISO\//, ''),
+  hls: (() => {
+    const hls = engine.hls, diag = engine.diagnostics;
+    if (!hls || !diag) return null;
+    const index = hls.currentLevel >= 0 ? hls.currentLevel : hls.loadLevel;
+    const level = index >= 0 ? hls.levels?.[index] : null;
+    const bitrate = level?.bitrate || level?.averageBitrate || 0;
+    const label = level ? (level.height ? level.height + 'p' : bitrate ? Number((bitrate / 1e6).toFixed(2)) + ' Mbps' : '') : '';
+    return {
+      auto: hls.autoLevelEnabled !== false, level: label,
+      bandwidth: diag.bandwidth || hls.bandwidthEstimate || 0,
+      networkRetries: diag.networkRetries, mediaRecoveries: diag.mediaRecoveries
+    };
+  })()
 }), (key, value) => {
   rememberTrack({ [key]: value });
   if (S.mpv) return S.mpv.send(key==='audioOffset'?'audio-delay':'sub-delay',Number(value));

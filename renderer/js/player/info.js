@@ -1,6 +1,23 @@
 import { $, el } from '../ui.js';
 import { logInfo } from '../logger.js';
 
+function rate(bits) {
+  const value = Number(bits) || 0;
+  if (!(value > 0)) return '测量中';
+  return value >= 1e6 ? (value / 1e6).toFixed(1) + ' Mbps' : Math.round(value / 1000) + ' kbps';
+}
+
+function hlsRows(hls) {
+  if (!hls) return [];
+  const level = [hls.level, hls.bandwidth ? rate(hls.bandwidth) : ''].filter(Boolean).join(' · ');
+  return [
+    ['HLS 模式', hls.auto ? '自动' : '已锁定'],
+    ['HLS 当前档位', level || '—'],
+    ['HLS 带宽估算', rate(hls.bandwidth)],
+    ['HLS 自动恢复', `${hls.networkRetries || 0} 次网络 · ${hls.mediaRecoveries || 0} 次解码`]
+  ];
+}
+
 export function infoPanel(video, state, details, onOffset) {
   const panel = $('#playInfo');
   const data = el('div', { class: 'info-rows' });
@@ -35,6 +52,7 @@ export function infoPanel(video, state, details, onOffset) {
         ' · ' + ((state.dragMetrics.ready||0)/1048576).toFixed(1) + ' MiB']] : []),
       ['播放线路', d.line || '—'],
       ['封装', state.hlsMode ? 'HLS' : state.mediaContainer?.toUpperCase() || '自动'],
+      ...hlsRows(d.hls),
       ['视频', [d.codec, video.videoWidth ? video.videoWidth + ' × ' + video.videoHeight : '—'].filter(Boolean).join(' · ')],
       ['实时帧率', fps.toFixed(1) + ' fps'],
       ['丢帧 / 总帧', q.droppedVideoFrames + ' / ' + q.totalVideoFrames],

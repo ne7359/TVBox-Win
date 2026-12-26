@@ -68,5 +68,9 @@ export function createEngine(video,state,beforeClose) {
     }
     active=handle;
   }
-  return {mount,close,stopPlaylist(){active?.stopPlaylist?.();},get hls(){return active?.hls||null;}};
+  return {
+    mount, close, stopPlaylist(){active?.stopPlaylist?.();},
+    get hls(){return active?.hls||null;},
+    get diagnostics(){return active?.diagnostics||null;}
+  };
 }

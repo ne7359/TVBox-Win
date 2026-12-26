@@ -4,7 +4,7 @@ const path = require('path');
 const keys = new Set([
   'tvbox_user_sources', 'tvbox_active_source_idx', 'tvbox_active_site_key',
   'tvbox_play_history', 'tvbox_search_history', 'tvboxw_favorites', 'tvboxw_settings',
-  'tvbox_player_rate', 'tvboxw_appearance', 'tvboxw_appflags',
+  'tvbox_player_rate', 'tvbox_player_view', 'tvboxw_appearance', 'tvboxw_appflags',
   'tvboxw_health', 'tvboxw_tracks', 'tvboxw_local_configs', 'tvboxw_skip', 'tvboxw_skips', 'tvboxw_parse_interfaces'
 ]);
 const lists = new Set([
@@ -37,6 +37,11 @@ function validate(key, value) {
         throw Error('自定义解析接口格式错误');
       }
     }
+  }
+  if (key === 'tvbox_player_view' &&
+      (!['auto', '16:9', '4:3', 'cover'].includes(value?.aspect) ||
+       !['normal', 'horizontal', 'vertical'].includes(value?.flip))) {
+    throw Error('画面设置格式错误');
   }
 }
 function encode(key, value, sub = false) {

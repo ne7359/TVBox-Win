@@ -72,11 +72,25 @@ async function stream(client,request,reply,url,options,legacy) {
     }
     if (!prior) {
       // A nonzero prefix requires the engine's normal container detection.
-      // Leave the stream paused until Fastify installs its pipeline.
-      if (!body.readableLength && !body.readableEnded) await once(body,'readable',{signal:ctrl.signal});
-      const prefix=body.read(4);
-      if (!prefix || prefix.length<4 || prefix.readUInt32BE()!==0x1a45dfa3) return fallback();
-      body.unshift(prefix);
+      // Peek whole chunks instead of splitting the first one: callers that read
+      // one chunk at a time must still receive the upstream chunk boundaries.
+      const chunks=[];
+      let headLength=0;
+      while (headLength<4) {
+        let chunk=body.read();
+        if (chunk===null) {
+          if (body.readableEnded) break;
+          await once(body,'readable',{signal:ctrl.signal});
+          continue;
+        }
+        if (!Buffer.isBuffer(chunk)) chunk=Buffer.from(chunk);
+        if (!chunk.length) continue;
+        chunks.push(chunk);
+        headLength+=chunk.length;
+      }
+      const prefix=chunks.length===1 ? chunks[0] : Buffer.concat(chunks);
+      if (prefix.length<4 || prefix.readUInt32BE()!==0x1a45dfa3) return fallback();
+      for (let i=chunks.length-1;i>=0;i--) body.unshift(chunks[i]);
       remember(key,{total,etag:h.etag,modified:h['last-modified']});
     }
   } catch {

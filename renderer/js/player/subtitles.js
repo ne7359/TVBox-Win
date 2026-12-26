@@ -649,7 +649,7 @@ export function createSubtitles({
     if (subTap && subTap.mode === 'text') tapStopPoll(subTap);
   }
 
-  // ---- PGS 图形字幕：位图叠加在画面上（画布与 <video> 同尺寸、同一套旋转，按 object-fit: contain 对齐）----
+  // ---- PGS 图形字幕：位图叠加在画面上（画布与 <video> 同框、同一套旋转，并按当前画面适配方式绘制）----
   const PgsSub = { on: false, cues: [], cache: new Map(), cur: null, raf: 0, pre: null };
   let pgsCanvas = null;
   function pgsCanvasEl() {
@@ -658,7 +658,11 @@ export function createSubtitles({
     pgsCanvas.className = 'pgs-canvas';
     pgsCanvas.id = 'pgsCanvas';
     video.after(pgsCanvas);   // 图形字幕紧随视频，保留上层控件的绘制顺序。
-    if (window.ResizeObserver) new ResizeObserver(() => { if (PgsSub.on && PgsSub.cur) pgsRender(PgsSub.cur); }).observe(stage);
+    if (window.ResizeObserver) {
+      const observer = new ResizeObserver(() => { if (PgsSub.on && PgsSub.cur) pgsRender(PgsSub.cur); });
+      observer.observe(stage);
+      if (video.parentElement) observer.observe(video.parentElement);
+    }
     return pgsCanvas;
   }
   function pgsSyncTransform() {
@@ -746,19 +750,25 @@ export function createSubtitles({
     PgsSub.cache.set(cue, comp);
     return comp;
   }
-  // 整幅合成缩放到画面内容区（与 <video> 的 object-fit: contain 一致）
+  // 整幅合成缩放到画面内容区，与 <video> 当前的 contain / cover / 拉伸模式一致。
   function pgsRender(cue) {
     const c = pgsCanvasEl();
+    const host = video.parentElement || stage;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const W = Math.max(1, Math.round(stage.clientWidth * dpr)), H = Math.max(1, Math.round(stage.clientHeight * dpr));
+    const W = Math.max(1, Math.round(host.clientWidth * dpr)), H = Math.max(1, Math.round(host.clientHeight * dpr));
     if (c.width !== W || c.height !== H) { c.width = W; c.height = H; }
     const ctx = c.getContext('2d');
     ctx.clearRect(0, 0, W, H);
     if (!cue) return;
     const comp = pgsCompose(cue);
     if (!comp) return;
+    const fit = host.dataset.fit || 'contain';
+    if (fit === 'stretch') {
+      ctx.drawImage(comp, 0, 0, W, H);
+      return;
+    }
     const vw = video.videoWidth || comp.width, vh = video.videoHeight || comp.height;
-    const sc = Math.min(W / vw, H / vh), dw = vw * sc, dh = vh * sc;
+    const sc = (fit === 'cover' ? Math.max : Math.min)(W / vw, H / vh), dw = vw * sc, dh = vh * sc;
     ctx.drawImage(comp, (W - dw) / 2, (H - dh) / 2, dw, dh);
   }
   function pgsTick() {

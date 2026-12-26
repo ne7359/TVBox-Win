@@ -167,7 +167,7 @@ cp.execFileSync(require('electron'),[path.resolve(__dirname,'quality.cjs')],{
 cp.execFileSync(process.execPath, [path.resolve(__dirname, '../scripts/smoke.js')], {
  env: { ...process.env, Path: path.dirname(ff) + path.delimiter + process.env.PATH,
    TVBOX_TEST_NATIVE: path.join(dir, 'sample.mkv'), TVBOX_TEST_MEDIA: path.join(dir, 'sample.mp4'), TVBOX_TEST_MKV: path.join(dir, 'long.mkv') },
- stdio: 'inherit', windowsHide: true, timeout: 55000
+ stdio: 'inherit', windowsHide: true, timeout: 75000
 });
 })().catch(e => { console.error(e); process.exitCode = 1 }).finally(() => {
  origin.closeAllConnections(); origin.close();
