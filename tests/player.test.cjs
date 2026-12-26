@@ -10,6 +10,22 @@ test('QTM 播放条保留片头尾与底部置顶/信息/剧集，无定位当�
   assert(html.includes('>信息</button>'));
 });
 
+test('迷你进度条 B 键开关与设置开关联动（M 为静音不占用）', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const player = fs.readFileSync(path.join(__dirname, '../renderer/js/player.js'), 'utf8');
+  const prefs = fs.readFileSync(path.join(__dirname, '../renderer/js/settings/preferences.js'), 'utf8');
+  // B 键分发到 toggleMiniProgress，M 仍为静音
+  assert(player.includes("case 'b': case 'B': toggleMiniProgress(); break;"));
+  assert(player.includes("case 'm': case 'M': setVolume("));
+  // 切换写回同一设置项并持久化、即时生效、OSD 提示
+  assert(player.includes('show.miniProgress = on;'));
+  assert(player.includes('store.saveSettings({ playerUiShow: show })'));
+  assert(player.includes('迷你进度条 已开启') && player.includes('迷你进度条 已关闭'));
+  // 设置中心标签标注快捷键
+  assert(prefs.includes('迷你进度条（控制条隐藏时，快捷键 B）'));
+});
+
 test('播放上下文往返保留中文和长剧集列表，兼容旧窗口的双参数链接', async () => {
   const { encodePayload, readPayload } = await import('../renderer/js/player-context.js');
   const item = { mode: 'detail', vodId: 'abc?name=中文&v=1', vodName: '第 1 集 🎬', lines: ['剧集'.repeat(12000)] };

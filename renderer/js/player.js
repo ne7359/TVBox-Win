@@ -218,6 +218,18 @@ function applyPlayerUi() {
   pokeUI();
 }
 store.onBroadcast((msg) => { if (msg && msg.type === 'player-ui-changed') applyPlayerUi(); });
+// B 键开关迷你进度条（M 已被静音占用）：与设置中心开关共用
+// playerUiShow.miniProgress，切换即持久化、即时生效，设置里同步可见
+function toggleMiniProgress() {
+  const show = { ...(store.getSettings().playerUiShow || {}) };
+  const on = show.miniProgress === false;
+  show.miniProgress = on;
+  if (store.saveSettings({ playerUiShow: show })) {
+    applyPlayerUi();
+    store.broadcast('player-ui-changed', {});
+    showOsd(on ? '迷你进度条 已开启' : '迷你进度条 已关闭');
+  }
+}
 
 let osdTimer = 0;
 function showOsd(text) {
@@ -1639,6 +1651,7 @@ window.addEventListener('keydown', (e) => {
     case 's': case 'S': takeScreenshot(); break;
     case 'r': case 'R': rotate(); break;
     case 'v': case 'V': $('#btnView').click(); break;
+    case 'b': case 'B': toggleMiniProgress(); break;
     case 'w': case 'W': toggleWebFs(); break;
     case 'i': case 'I': $('#btnPip').click(); break;
     case 'd': case 'D': downloadCurrent(); break;
