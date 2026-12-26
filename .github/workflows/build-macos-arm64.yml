@@ -8,7 +8,7 @@ concurrency:
   cancel-in-progress: true   # 新触发时自动取消同分支的旧任务，避免长时间排队等待
 
 jobs:
-  build-macos-Arm64:
+  build-macos-new:
     runs-on: macos-latest
     timeout-minutes: 60      # 排队慢 + 编译打包耗时，放宽到 60 分钟
     steps:
