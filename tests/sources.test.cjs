@@ -1119,3 +1119,62 @@ test('1.9.2 Porntrex/XVideos Java 改写 JS：映射无锁 + 列表/详情解析
   assert.match(xvDetail.vod_play_url, /HLS\$https:\/\/cdn\.example\/hls\.m3u8/);
   assert.match(xvDetail.vod_play_url, /高清\$https:\/\/cdn\.example\/high\.mp4/);
 });
+
+test('1.9.4 PornZooVideos 按 Java 爬虫对齐（老版 API）+ 登记的引擎函数必须存在', async () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const { resolveSiteEngine } = require('../lib/ext-source-engine')._internal;
+  const adapters = require('../lib/sources/adapters');
+  const site = (name, api, ext) => ({ name, api, type: 3, ext });
+  // 用户登记的类名映射保持不变（csp_PornZooVideos / Guard 变体均无锁）
+  assert.equal(resolveSiteEngine(site('🔞PornZooVideos', 'csp_PornZooVideos', {})).engine, 'PornZooVideos');
+  assert.equal(resolveSiteEngine(site('PornZooVideos', 'csp_PornZooVideosGuard', {})).engine, 'PornZooVideos');
+  // 引擎函数存在且可调用（init 不联网）
+  assert.equal(typeof adapters.PornZooVideosEngineCall, 'function');
+  assert.deepEqual(await adapters.PornZooVideosEngineCall(site('x', 'csp_PornZooVideos', {}), 'init', {}), { ok: true });
+  // 列表夹具（Java 真实结构：/film/*.html 卡片，img alt=标题，
+  // 卡片文本「评分%时长」，重复链接去重，data: 占位图跳过）
+  const cfg = { host: 'https://pornzoovideos.com', cookie: '' };
+  const list = adapters._didaParse.pornzooParseList(
+    '<a href="/film/demo-one.html" class="th"><span class="wrap">' +
+    '<img src="https://pornzoovideos.com/pics/1.jpg" alt="演示一"></span>' +
+    '<span>62%</span><span>35:46</span></a>' +
+    '<a href="/film/demo-one.html"><img alt="重复卡片"></a>' +
+    '<a href="/film/demo-two.html"><img data-src="/pics/2.jpg" src="data:image/gif;base64,x" alt="演示二">' +
+    '<span>88%</span><span>1:02:03</span></a>' +
+    '<a href="/videos/456/demo/"><img alt="旧 KVS 形态不应命中"></a>',
+    cfg);
+  assert.equal(list.length, 2);
+  assert.equal(list[0].vod_id, 'https://pornzoovideos.com/film/demo-one.html');
+  assert.equal(list[0].vod_name, '演示一');
+  assert.equal(list[0].vod_pic, 'https://pornzoovideos.com/pics/1.jpg');
+  assert.equal(list[0].vod_remarks, '62% 35:46');
+  assert.equal(list[1].vod_pic, 'https://pornzoovideos.com/pics/2.jpg');
+  assert.equal(list[1].vod_remarks, '88% 1:02:03');
+  // 详情夹具（无 og 标签时标题取 <title>，Duration 取时长，
+  // video 子域 mp4 签名直链 &amp; 还原、重复去重）
+  const detail = adapters._didaParse.pornzooParseDetail(
+    '<html><head><title>演示一</title></head><body><div>Duration 35:46</div>' +
+    '<video src="https://video.pornzoovideos.com/3/11416.mp4?sexp=1&amp;sip=2&amp;sh=abc"></video>' +
+    '<a href="https://video.pornzoovideos.com/3/11416.mp4?sexp=1&amp;sip=2&amp;sh=abc">dup</a>' +
+    '</body></html>',
+    cfg, 'https://pornzoovideos.com/film/demo-one.html');
+  assert.equal(detail.vod_name, '演示一');
+  assert.equal(detail.vod_remarks, '35:46');
+  assert.equal(detail.vod_play_from, 'PornZoo');
+  assert.equal(detail.vod_play_url,
+    'PornZoo$https://video.pornzoovideos.com/3/11416.mp4?sexp=1&sip=2&sh=abc');
+  // 防回归：ext-source-engine 从 adapters 引用的每个名字都必须真实导出，
+  // 分发 switch 调用的每个 *EngineCall 也必须存在（登记了映射却没实现函数时在此拦下）
+  const engineSrc = fs.readFileSync(path.join(__dirname, '..', 'lib', 'ext-source-engine.js'), 'utf8');
+  const importBlock = engineSrc.match(/const \{([^}]+)\} = require\('\.\/sources\/adapters'\)/);
+  assert.ok(importBlock, '未找到 adapters 引用');
+  for (const name of importBlock[1].split(',').map((s) => s.trim()).filter(Boolean)) {
+    assert.notEqual(adapters[name], undefined, 'adapters 未导出 ' + name);
+  }
+  const dispatched = [...engineSrc.matchAll(/await (\w+EngineCall)\(/g)].map((m) => m[1]);
+  assert.ok(dispatched.length > 5);
+  for (const name of new Set(dispatched)) {
+    if (name in adapters) assert.equal(typeof adapters[name], 'function', name + ' 不是函数');
+  }
+});
