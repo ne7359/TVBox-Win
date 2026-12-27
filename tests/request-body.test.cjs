@@ -1,6 +1,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const http = require('node:http');
+const https = require('node:https');
 const net = require('node:net');
 const os = require('node:os');
 const { once } = require('node:events');
@@ -9,6 +10,7 @@ process.env.TVBOX_PRELOAD_AUTOSTART = '0';
 process.env.TVBOX_OUTBOUND_PROXY = 'off';
 const { setupOutbound } = require('../lib/proxy-preload');
 const { network } = require('../lib/network-paths');
+const { httpRequest } = require('../lib/sources/http');
 
 test('Mihomo TUN 接管域名，首字节超过两秒仍能完成请求', async t=>{
   t.mock.method(network,'inspect',()=>({
@@ -160,6 +162,128 @@ test('后端 GET 的超时、拒绝响应与恢复只交付一次，POST 的 403
   assert.equal(await send('POST'),403);
   assert.equal(attempts.length,4);
   assert.equal(count,2);
+});
+
+test('显式可重试 POST 首路超时后换网卡并重放正文，普通 POST 保持不重放', {timeout:5000}, async t=>{
+  const addresses = ['192.0.2.31','192.0.2.32'];
+  t.mock.method(network,'inspect',()=>({
+    interfaces:addresses.map(address=>({address,family:4})),servers:[]
+  }));
+  network.nextCheck = 0;
+  const attempts = [], bodies = [];
+  const stall = http.createServer(req=>req.resume());
+  const good = http.createServer(async(req,res)=>{
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    bodies.push(Buffer.concat(chunks).toString('utf8'));
+    res.end('ok');
+  });
+  stall.listen(0,'127.0.0.1');
+  good.listen(0,'127.0.0.1');
+  await Promise.all([once(stall,'listening'),once(good,'listening')]);
+  const agent = new http.Agent({keepAlive:false});
+  agent.createConnection = opts=>{
+    const route = opts.localAddress || 'system';
+    attempts.push(route);
+    return net.connect(route==='system' ? stall.address().port : good.address().port,'127.0.0.1');
+  };
+  t.after(()=>{
+    network.nextCheck = 0;
+    agent.destroy();
+    stall.closeAllConnections(); stall.close();
+    good.closeAllConnections(); good.close();
+  });
+  setupOutbound();
+  const body = JSON.stringify({id:'只读取链'});
+  const sendOpts = extra=>({
+    method:'POST', headers:{'content-type':'application/json'}, body, agent, timeout:140, ...extra
+  });
+  const ok = await httpRequest('http://retry-post.example/link',sendOpts({retryOnTimeout:true}));
+  assert.equal(ok.statusCode,200);
+  assert.equal(Buffer.from(ok.body).toString('utf8'),'ok');
+  assert.deepEqual(attempts,['system',addresses[0]]);
+  assert.deepEqual(bodies,[body]);
+
+  attempts.length = 0;
+  bodies.length = 0;
+  await assert.rejects(httpRequest('http://plain-post.example/write',sendOpts({})),/请求超时|超时/);
+  assert.deepEqual(attempts,['system']);
+  assert.deepEqual(bodies,[]);
+});
+
+test('仅夸克 HTTPS 分享凭证查询可在超时和连续断连时换路，转存及其他域名超时不重放', {timeout:5000}, async t=>{
+  const addresses = ['192.0.2.41', '192.0.2.42'];
+  t.mock.method(network, 'inspect', ()=>({
+    interfaces:addresses.map(address=>({address, family:4})), servers:[]
+  }));
+  if (network.readRoutes) t.mock.method(network, 'readRoutes', async()=>new Set());
+  network.nextCheck = 0;
+  const host = 'drive.quark.cn';
+  const prefix = '/1/clouddrive/share/sharepage/';
+  const path = prefix + 'token?pr=ucpro&fr=pc';
+  const body = JSON.stringify({pwd_id:'示例文件', passcode:''});
+  const attempts = [], received = [];
+  let disconnects = 0;
+  const server = http.createServer(async (req,res)=>{
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    received.push([req.method,req.headers.host,req.url,Buffer.concat(chunks).toString('utf8')]);
+    if (received.length <= disconnects) return req.socket.destroy();
+    if (received.length > 1) res.end('ok');
+  });
+  server.listen(0,'127.0.0.1');
+  await once(server,'listening');
+  // 请求仍由原生 HTTPS 模块构造，两个 Agent 均只建立到本地测试端口的明文连接。
+  const secure = new https.Agent({keepAlive:false}), plain = new http.Agent({keepAlive:false});
+  secure.createConnection = plain.createConnection = opts=>{
+    attempts.push(opts.localAddress || 'system');
+    return net.connect(server.address().port, '127.0.0.1');
+  };
+  t.after(()=>{
+    network.nextCheck = 0;
+    secure.destroy();
+    plain.destroy();
+    server.closeAllConnections();
+    server.close();
+  });
+  setupOutbound();
+  function post(mod, hostname, route, asUrl=false) {
+    network.preferred.delete(hostname);
+    attempts.length = received.length = 0;
+    const options = { method:'POST', agent:mod===https ? secure : plain, timeout:200,
+      headers:{'Content-Type':'application/json', 'Content-Length':Buffer.byteLength(body)} };
+    const args = asUrl ? [new URL('https://' + hostname + route), options] : [{...options, hostname, path:route}];
+    return new Promise((resolve,reject)=>{
+      const req = mod.request(...args, res=>{
+        res.resume();
+        res.once('end',()=>resolve(res.statusCode));
+      });
+      req.once('error',reject);
+      req.once('timeout',()=>req.destroy(Error('POST timeout')));
+      req.write(body.slice(0,5));
+      req.end(Buffer.from(body.slice(5)));
+    });
+  }
+
+  assert.equal(await post(https,host,path),200);
+  assert.deepEqual(attempts,['system',addresses[0]]);
+  assert.deepEqual(received,Array(2).fill(['POST',host,path,body]));
+
+  // 普通 POST 允许一次快速断连重试。连续两次断连验证只读接口可继续换路。
+  disconnects = 2;
+  assert.equal(await post(https,host,path,true),200);
+  assert.deepEqual(attempts,['system',...addresses]);
+  assert.deepEqual(received,Array(3).fill(['POST',host,path,body]));
+
+  disconnects = 0;
+  for (const [mod, hostname, route] of [
+    [https,host,prefix+'save?pr=ucpro&fr=pc'], [https,host,prefix+'token/extra'],
+    [https,host+'.example',path], [http,host,path]
+  ]) {
+    await assert.rejects(post(mod,hostname,route), /POST timeout/);
+    assert.deepEqual(attempts,['system']);
+    assert.deepEqual(received,[['POST',hostname,route,body]]);
+  }
 });
 
 test('媒体探测启用网络适配后，详情和播放 POST 的正文、编码及回调保持不变', async t => {

@@ -18,7 +18,8 @@ function streamURL(target, headers, continuous = false) {
 function isBackendProxyStreamUrl(u) {
   try {
     const p = new URL(u);
-    return (p.origin === ENGINE || p.origin === GATEWAY) && /^\/spider\/[^/]+\/(?:\d+\/)?proxy\/(?!mpd\/|seg\/|hls\/|cenc\/)/i.test(p.pathname);
+    // 悦悦的清单含引擎地址，分片还需网关携带播放头跟随 302。
+    return (p.origin === ENGINE || p.origin === GATEWAY) && /^\/spider\/[^/]+\/(?:\d+\/)?proxy\/(?!(?:mpd|seg|hls|cenc|yueyue)\/)/i.test(p.pathname);
   } catch (e) { return false; }
 }
 

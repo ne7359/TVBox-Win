@@ -10,13 +10,38 @@ const numericFields = new Set([
   'readyMs', 'frameMs', 'waitMs', 'seekMs', 'slowestSeekMs', 'seeks', 'stalls', 'stallMs',
   'playSec', 'bufferedMs', 'audioBytes', 'frames', 'dropped', 'track', 'audioTracks', 'subtitleTracks', 'cues', 'partial', 'httpStatus', 'mediaError'
 ]);
+// 只接受播放器的固定动作和打包版 hls.js 的错误枚举，不接收上游正文、URL 或异常消息。
+const hlsActions = new Set(['retry', 'recover-media', 'escalate', 'switch-line', 'verification']);
+const hlsTypes = new Set(['networkError', 'mediaError', 'keySystemError', 'muxError', 'otherError']);
+const hlsDetails = new Set([
+  'manifestLoadError', 'manifestLoadTimeOut', 'manifestParsingError', 'manifestIncompatibleCodecsError',
+  'levelEmptyError', 'playlistUnchangedError', 'levelLoadError', 'levelLoadTimeOut', 'levelParsingError', 'levelSwitchError',
+  'audioTrackLoadError', 'audioTrackLoadTimeOut', 'subtitleTrackLoadError', 'subtitleTrackLoadTimeOut',
+  'fragLoadError', 'fragLoadTimeOut', 'fragDecryptError', 'fragParsingError', 'fragGap', 'remuxAllocError',
+  'keyLoadError', 'keyLoadTimeOut', 'bufferAddCodecError', 'bufferIncompatibleCodecsError', 'bufferAppendError',
+  'bufferAppendingError', 'bufferAppendNoProgress', 'bufferStalledError', 'bufferFullError', 'bufferSeekOverHole',
+  'bufferNudgeOnStall', 'assetListLoadError', 'assetListLoadTimeout', 'assetListParsingError', 'interstitialAssetItemError',
+  'keySystemNoKeys', 'keySystemNoAccess', 'keySystemNoSession', 'keySystemNoConfiguredLicense',
+  'keySystemLicenseRequestFailed', 'keySystemServerCertificateRequestFailed', 'keySystemServerCertificateUpdateFailed',
+  'keySystemSessionUpdateFailed', 'keySystemStatusOutputRestricted', 'keySystemStatusInternalError',
+  'keySystemDestroyMediaKeysError', 'keySystemDestroyCloseSessionError', 'keySystemDestroyRemoveSessionError',
+  'internalException', 'aborted', 'attachMediaError', 'mediaSourceRequiresReset', 'unknown'
+]);
 function playbackLog(data, version) {
   const fields = { version };
   for (const [key, value] of Object.entries(data)) {
     if (value == null) continue;
+    if (key === 'httpStatus' && data.event === 'hls_recovery' && value !== 0 &&
+        !(Number.isInteger(value) && value >= 100 && value <= 599)) continue;
     if (numericFields.has(key) && Number.isFinite(Number(value))) fields[key] = Math.round(Number(value));
     if (textFields.has(key) && typeof value === 'string' && !/[/:?=&\\\r\n]/.test(value)) fields[key] = value.slice(0, 80);
     if ((key === 'pan' || key === 'cacheHit') && typeof value === 'boolean') fields[key] = value;
+  }
+  if (data.event === 'hls_recovery') {
+    if (hlsActions.has(data.action)) fields.action = data.action;
+    if (hlsTypes.has(data.type)) fields.type = data.type;
+    if (hlsDetails.has(data.details)) fields.details = data.details;
+    if (Number.isInteger(data.hlsAttempt) && data.hlsAttempt >= 0 && data.hlsAttempt < 100) fields.hlsAttempt = data.hlsAttempt;
   }
   return fields;
 }
@@ -156,12 +181,17 @@ function compactBackendLog(write, clock = Date.now) {
       emit({ event: closed ? 'early_close' : 'request', route, code, ms }, at, level);
       return;
     }
-    // 结构化账号日志只保留步骤、返回码和耗时，不输出参数或分享标识。
+    // 只保留步骤、返回码、耗时及目录计数，不输出参数、文件名或分享标识。
     if (raw.startsWith('[QuarkPlay]')) {
       try {
         const entry = JSON.parse(raw.slice(raw.indexOf('{')));
         const safe = { event: 'quark', step: tagOf(entry.step) };
         for (const k of ['status', 'code', 'costMs']) if (Number.isFinite(entry[k])) safe[k] = entry[k];
+        if (safe.step.startsWith('share.') || safe.step === 'resolve.share.ok') {
+          for (const k of ['page', 'depth', 'listCount', 'total', 'fileCount']) {
+            if (Number.isSafeInteger(entry[k]) && entry[k] >= 0) safe[k] = entry[k];
+          }
+        }
         const status = Number(safe.status || 0), code = Number(safe.code || 0);
         const level = (status >= 500 || code >= 500) ? 'error'
           : (status >= 400 || code < 0 || (code > 0 && code !== 200)) ? 'warn' : 'info';

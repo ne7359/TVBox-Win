@@ -63,6 +63,15 @@ test('播放信息使用真实点击时间，只把当前连续范围当成可�
   assert(!isPanProxy('https://example.test/spider/other/proxy/data'));
 });
 
+test('悦悦秒播的清单和分片不进入网盘原画模式，其他网盘代理仍可识别', async () => {
+  const { isPanProxy } = await api();
+  const engine = 'http://tvbox-engine.invalid/spider/wexYueYue/3/proxy/';
+  assert(!isPanProxy(engine + 'yueyue/m3u8?type=wexfnw.m3u8'));
+  assert(!isPanProxy(engine + 'yueyue/0?type=ts'));
+  assert(isPanProxy('http://tvbox-engine.invalid/spider/push/proxy/quark/file'));
+  assert(isPanProxy('http://tvbox-gateway.invalid/spider/muou/3/proxy/baidu/file'));
+});
+
 test('长按方向键合并定位，切集取消未提交的旧定位', async () => {
   const { createKeySeek } = await api();
   let time = 10, changes = 0;

@@ -249,6 +249,29 @@ test('配置校验拒绝危险地址、未知占位符和非法请求头，并�
   assert.equal(built.config.sites[0].ext.linkMethod, 'GET');
 });
 
+test('网盘搜索、详情和取链请求允许在首路超时后切换网络', async () => {
+  const calls = [];
+  const engine = createPanSearchEngine({
+    request: async (url, options) => {
+      calls.push({ url, options });
+      const payload = url.includes('/search?')
+        ? { data: [], page: 1, totalPages: 1, total: 0 }
+        : url.includes('/detail/')
+          ? { data: { id: 'abc12345', title: '示例', type: 'quark', status: 1 } }
+          : { url: 'https://pan.quark.cn/s/share123' };
+      return { statusCode: 200, body: Buffer.from(JSON.stringify(payload)) };
+    },
+    pushDetail: async () => ({ vod_play_from: '夸克网盘', vod_play_url: '正片$ep' }),
+    pushPlay: async () => ({ url: 'http://gateway/proxy/video' })
+  });
+  const site = { name: '测试网盘', _pansearch: config('http://api.example') };
+  await engine.engineCall(site, 'search', { wd: '示例', pg: 1 });
+  await engine.engineCall(site, 'detail', { id: 'psr:abc12345' });
+  assert.equal(calls.length, 3);
+  assert(calls.every(call => call.options.retryOnTimeout === true));
+  assert.equal(calls.find(call => call.options.method === 'POST').url, 'http://api.example/link');
+});
+
 test('网盘类型和直链识别统一规范化', () => {
   assert.equal(normalizedPan('aliyun'), 'ali');
   assert.equal(normalizedPan('new139'), '139');

@@ -19,7 +19,7 @@ export function bufferedEnd(video) {
 export function isPanProxy(raw) {
   try {
     const u = new URL(raw);
-    return ['127.0.0.1', 'localhost', '[::1]', 'tvbox-engine.invalid', 'tvbox-gateway.invalid'].includes(u.hostname) && /^\/spider\/[^/]+\/(?:\d+\/)?proxy\/(?!mpd\/|seg\/|hls\/|cenc\/)/i.test(u.pathname);
+    return ['127.0.0.1', 'localhost', '[::1]', 'tvbox-engine.invalid', 'tvbox-gateway.invalid'].includes(u.hostname) && /^\/spider\/[^/]+\/(?:\d+\/)?proxy\/(?!(?:mpd|seg|hls|cenc|yueyue)\/)/i.test(u.pathname);
   } catch { return false; }
 }
 

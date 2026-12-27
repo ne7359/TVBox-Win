@@ -1,5 +1,11 @@
 # 更新日志
 
+## v1.9.7（QTM影视，2026-12-27）
+
+- **六个 Java 爬虫映射**。YouJizz/SpankBang/RedTube/xHamster 新增 JS 引擎并登记 `csp_Youjizz`/`csp_Spankbang`/`csp_Redtube`/`csp_Xhamster`（含 Guard 变体）类名映射，多仓出现即无锁；PornHub 按 Java 版校准（new/mv/c{ID} 分类、详情列全部清晰度、get_media 二层展开、ext cookie）；XVideos 补标题/视频源兜底。ext 支持 `{host, cookie}`、JSON 串或裸 host 字符串。构建环境实测 YouJizz/RedTube/PornHub/XVideos 首页/分类/详情全通；xHamster 详情遇年龄验证页、SpankBang 返回 Cloudflare 挑战页，需用户网络实测或 ext 换镜像/填 cookie。
+- **SpankBang 加载修复**。站点对普通请求返回 Cloudflare 403 挑战页；JS 引擎改单域名优先（旧 Java 版串行试 5 个域名是加载超时主因）、挑战页明确报错、stream 接口补 `sb_csrf_session` 参数与 `X-CSRFToken` 头并保存会话 cookie。修正后的 `Spankbang.java` 随包附带（`java-fix/`），可放回 CatVodSpider 仓库。
+- **合并上游 v1.7.34–v1.7.35**（只引用上游好的东西，QTM 定制逐项保留）：夸克多季合集漏集修复（深层目录、完整分页、跨季匹配）、HLS 播放恢复等。
+
 ## v1.9.6（QTM影视，2026-12-26）
 
 - **迷你进度条快捷键 B**。播放页按 B 键开关迷你进度条（M 已被静音占用，故用 B），与设置中心播放窗口开关共用同一设置项 `playerUiShow.miniProgress`：按 B 切换即持久化、即时生效并有 OSD 提示，设置里同步可见；设置中心该开关标签已标注「快捷键 B」。直播不显示、控制条显示时让位的原有逻辑不变。

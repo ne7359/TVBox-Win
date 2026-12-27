@@ -2,11 +2,44 @@ import { $, el, toast, loadPoster } from '../ui.js';
 import { safeFetchJson, decodePanShare } from '../spider.js';
 import * as store from '../store.js';
 
+// 夸克的选集名为 [大小]文件名【目录】，目录本身也可能含【标签】。
+// 只为侧栏生成视图，播放、续播和换线始终使用线路中的原下标。
+function quarkDirectories(eps) {
+  const byPath = new Map();
+  eps.forEach(({ name }, index) => {
+    const match = name.match(/^(.+?\.[a-z0-9]+)【(.+)】$/i);
+    const path = match?.[2] || '';
+    if (!byPath.has(path)) byPath.set(path, { path, parts: path.split('/'), rows: [] });
+    const label = (match?.[1] || name).replace(/^\[[\d.]+[kmgt]?b\]\s*/i, '');
+    byPath.get(path).rows.push({ index, label });
+  });
+  if (byPath.size < 2) return null;
+
+  const groups = [...byPath.values()];
+  let common = 0;
+  while (groups.every(g => g.parts.length > common + 1 && g.parts[common] === groups[0].parts[common])) common++;
+  const counts = new Map();
+  for (const g of groups) {
+    const quality = g.path.match(/(?:[248]K|2160P|1080P|720P)/i)?.[0].toUpperCase();
+    const season = g.parts.at(-1).match(/第\s*[零〇一二两三四五六七八九十百\d]+\s*季/i)?.[0];
+    g.relative = g.parts.slice(common).join(' / ') || '根目录';
+    g.label = quality && season ? quality + ' · ' + season : g.relative;
+    counts.set(g.label, (counts.get(g.label) || 0) + 1);
+  }
+  // 同季同清晰度还有多个版本时，保留不同的目录名。
+  for (const g of groups) if (counts.get(g.label) > 1) g.label = g.relative;
+  return groups;
+}
+
 export function initPlaylist({ S, work, currentLine, currentEp, selectEp, switchLine }) {
   // ===================== 侧栏 =====================
   $('#btnPanel').addEventListener('click', () => $('#sidePanel').classList.toggle('away'));
+  // QTM 已删「定位当前」按钮（用户自删）：目录选择器打开时自动切到当前集所在目录，
+  // 重开选集面板即回到当前目录，不再需要定位按钮。
+  let showCurrentDirectory;
 
   function renderSidePanel() {
+    showCurrentDirectory = null;
     const body = $('#sideBody');
     body.innerHTML = '';
     const line = currentLine();
@@ -44,18 +77,16 @@ export function initPlaylist({ S, work, currentLine, currentEp, selectEp, switch
 
     // ---- 网盘分享链接（复制按钮在标题行右侧，链接独占一行避免挤压）----
     const ep = currentEp();
-    if (ep) {
-      const share = decodePanShare(ep.id);
-      if (share) {
-        body.append(el('div', { class: 'cm-note', style: { background: 'var(--bg-2)', borderRadius: '8px', padding: '10px', marginBottom: '10px' } },
-          el('div', { class: 'row', style: { marginBottom: '6px' } },
-            el('span', { style: { fontWeight: '600' } }, `${share.provider.toUpperCase()} 网盘分享`),
-            el('span', { style: { flex: '1' } }),
-            el('button', { class: 'btn sm', onclick: () => {
-              navigator.clipboard.writeText(share.url).then(() => toast('链接已复制', 'ok')).catch(() => {});
-            } }, '复制')),
-          el('a', { href: share.url, target: '_blank', style: { fontSize: '12px', wordBreak: 'break-all' } }, share.url)));
-      }
+    const share = ep && decodePanShare(ep.id);
+    if (share) {
+      body.append(el('div', { class: 'cm-note', style: { background: 'var(--bg-2)', borderRadius: '8px', padding: '10px', marginBottom: '10px' } },
+        el('div', { class: 'row', style: { marginBottom: '6px' } },
+          el('span', { style: { fontWeight: '600' } }, `${share.provider.toUpperCase()} 网盘分享`),
+          el('span', { style: { flex: '1' } }),
+          el('button', { class: 'btn sm', onclick: () => {
+            navigator.clipboard.writeText(share.url).then(() => toast('链接已复制', 'ok')).catch(() => {});
+          } }, '复制')),
+        el('a', { href: share.url, target: '_blank', style: { fontSize: '12px', wordBreak: 'break-all' } }, share.url)));
     }
 
     // ---- 线路 ----
@@ -76,17 +107,45 @@ export function initPlaylist({ S, work, currentLine, currentEp, selectEp, switch
       body.append(el('div', { class: 'cm-note' }, '暂无选集数据'));
       return;
     }
-    const isLong = line.eps.some(e2 => e2.name.length > 12);
-    const grid = el('div', { class: `ep-list ${isLong ? 'single' : ''}` });
-    line.eps.forEach((e2, ei) => {
-      const chip = el('button', {
-        class: `ep-chip ${ei === S.epIndex ? 'playing' : ''}`,
-        title: e2.name,           // 悬停显示完整集名
-        onclick: () => selectEp(S.lineIndex, ei, 0)
-      }, e2.name);
-      if (ei === S.epIndex) chip.dataset.current = '1';
-      grid.append(chip);
-    });
+    const grid = el('div');
+    function showRows(rows) {
+      grid.className = rows.some(row => row.label.length > 12) ? 'ep-list single' : 'ep-list';
+      grid.replaceChildren();
+      for (const { index, label } of rows) {
+        const chip = el('button', {
+          class: `ep-chip ${index === S.epIndex ? 'playing' : ''}`,
+          title: line.eps[index].name,
+          onclick: () => selectEp(S.lineIndex, index, 0)
+        }, label);
+        if (index === S.epIndex) chip.dataset.current = '1';
+        grid.append(chip);
+      }
+    }
+    const groups = share?.provider === 'quark' && quarkDirectories(line.eps);
+    if (groups) {
+      const picker = el('select', {
+        id: 'epDirectory', class: 'input', 'aria-label': '选择剧集目录',
+        style: { width: '100%', marginBottom: '10px' },
+        onkeydown: e => e.stopPropagation()
+      });
+      for (const g of groups) {
+        picker.append(el('option', { title: g.path || '根目录' }, `${g.label} · ${g.rows.length} 集`));
+      }
+      function showGroup() {
+        const group = groups[picker.selectedIndex];
+        picker.title = group.path || '根目录';
+        showRows(group.rows);
+      }
+      showCurrentDirectory = () => {
+        picker.selectedIndex = groups.findIndex(g => g.rows.some(row => row.index === S.epIndex));
+        showGroup();
+      };
+      picker.addEventListener('change', showGroup);
+      body.append(picker);
+      showCurrentDirectory();
+    } else {
+      showRows(line.eps.map((ep, index) => ({ index, label: ep.name })));
+    }
     body.append(grid);
   }
 
@@ -111,6 +170,7 @@ export function initPlaylist({ S, work, currentLine, currentEp, selectEp, switch
   }
 
   function locateCurrentEp() {
+    if (showCurrentDirectory && !$('#sideBody .ep-chip[data-current]')) showCurrentDirectory();
     const cur = $('#sideBody .ep-chip[data-current]');
     if (cur) {
       cur.scrollIntoView({ block: 'center' });

@@ -6,6 +6,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { patchEngine, patchBase } = require('../scripts/patch-engine.cjs');
+const { isYueYueVerificationPlaylist, yueyueVerification } = require('../backend/site-access.cjs');
 
 test('每日转存补丁可重复应用，遇到未知引擎布局停止', () => {
   const entry = process.env.TVBOX_QA_ENTRY || path.resolve(__dirname, '../backend/index.js');
@@ -20,10 +21,27 @@ test('每日转存补丁可重复应用，遇到未知引擎布局停止', () =>
   assert.equal(patchBase(patched), patched);
   assert.throws(() => patchEngine(patched), /阿里云盘/);
   assert.throws(() => patchEngine(current + 'Be0={quark:'), /阿里云盘/);
+  assert.throws(() => patchEngine(current.replace('access.isYueYueVerificationPlaylist', 'unknown')), /悦悦验证/);
+  assert.throws(() => patchEngine(current.replace('require("./quark-share.cjs")', 'unknown')), /夸克分享/);
   assert.throws(() => patchEngine(start), /蜗牛详情/);
   assert.throws(() => patchEngine(original + detail), /蜗牛详情/);
   assert.throws(() => patchEngine(original + original), /启动逻辑/);
   assert.throws(() => patchEngine('unknown'), /启动逻辑/);
+});
+
+test('悦悦只识别整张验证清单，正常短剧、混播和 URL 查询参数不误报', () => {
+  const marker = '/vod/m3u8/1/2023/03/301159/xl01/';
+  const check = (lines, base = 'http://video.example/episode/index3.m3u8') =>
+    isYueYueVerificationPlaylist(['#EXTM3U', ...lines, '#EXT-X-ENDLIST'], base);
+  assert.equal(yueyueVerification().code, 'YUEYUE_VERIFICATION_REQUIRED');
+  assert(check(['#EXTINF:4.2,', marker+'output_000.ts?a=1', '', 'https://media.example'+marker+'output_001.ts']));
+  assert(check(['output_000.ts'], 'https://media.example'+marker+'index2.m3u8'));
+  assert(check([marker+'index2.m3u8?token=abc']));
+  assert(!check(['#EXTINF:4.2,', 'output_000.ts', 'output_001.ts', 'output_002.ts']));
+  assert(!check(['#'+marker+'output_000.ts']));
+  assert(!check([marker+'output_000.ts', '/episode/part.ts']));
+  assert(!check(['part.ts?next='+marker+'output_000.ts']));
+  assert(!check(['http://[']));
 });
 
 async function checkEngine() {
@@ -69,6 +87,39 @@ async function checkEngine() {
   try {
     const health = await (await request('/health')).json();
     assert(health.ok);
+    // 用本机假清单测实际引擎的悦悦代理，验证提示不应包含分片地址或上游参数。
+    const originalRequest = http.request;
+    const fixture = http.createServer((req, res) => {
+      const dir = req.url.startsWith('/locked/') ? '/vod/m3u8/1/2023/03/301159/xl01/' : '/episode/';
+      res.end('#EXTM3U\r\n#EXTINF:4.2,\r\n' + dir + 'output_000.ts?fixture=private\r\n#EXT-X-ENDLIST\r\n');
+    });
+    await new Promise(resolve => fixture.listen(0, '127.0.0.1', resolve));
+    try {
+      http.request = function(opts, ...args) {
+        if (opts?.hostname === 'lt.ruxiangsuisu.cn') {
+          opts = { ...opts, hostname: '127.0.0.1', port: fixture.address().port };
+        }
+        return originalRequest.call(this, opts, ...args);
+      };
+      const pack = value => Buffer.from(value).toString('base64url');
+      const play = dir => request('/spider/wexYueYue/3/proxy/yueyue/m3u8?' + new URLSearchParams({
+        domain: pack('http://video.example'), path: pack('/'+dir+'/index3.m3u8'), ck:'test', type:'wexfnw.m3u8'
+      }));
+      const blocked = await play('locked');
+      assert.equal(blocked.status, 403);
+      assert.equal(blocked.headers.get('X-TVBox-Playback-Error'), 'YUEYUE_VERIFICATION_REQUIRED');
+      const notice = await blocked.json();
+      assert.equal(notice.code, 'YUEYUE_VERIFICATION_REQUIRED');
+      assert.doesNotMatch(JSON.stringify(notice), /private|output_000|http:/);
+      const regular = await play('normal');
+      assert.equal(regular.status, 200);
+      assert.equal(regular.headers.get('X-TVBox-Playback-Error'), null);
+      assert.match(await regular.text(), /\/proxy\/yueyue\/0\?/);
+    } finally {
+      http.request = originalRequest;
+      fixture.closeAllConnections();
+      fixture.close();
+    }
     const detail = async page => (await (await request('/spider/woniu4k/3/detail',
       send('POST', {id:base+page}))).json()).list[0];
     const locked = await detail('/locked');

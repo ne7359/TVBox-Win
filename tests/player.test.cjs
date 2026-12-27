@@ -48,6 +48,10 @@ test('手动、自动及转码换线按集号匹配，缺集和多季歧义不�
   assert.equal(matchEpisode(line('蓝光'), 0, line('正片')), 0);
   assert.equal(matchEpisode(original, 0, line('第01集', '第01集')), -1);
   assert.equal(matchEpisode(original, 2, undefined), -1);
+  const fourth = line('[13.1MB]4.mp4【【漫剧】合集/4K/第四季 (219集)】');
+  assert.equal(matchEpisode(fourth, 0, line('004.mp4【合集/第三季】')), -1);
+  assert.equal(matchEpisode(fourth, 0, line('004.mp4【合集/第二季】','004.mp4【合集/第4季】')), 1);
+  assert.equal(matchEpisode(fourth, 0, line('S04E04')), 0);
 });
 
 test('轨道探测失败重试有上限，换集后不再应用旧结果', async t => {

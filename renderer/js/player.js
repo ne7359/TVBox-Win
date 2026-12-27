@@ -403,6 +403,7 @@ async function doSelect(startSeek, { refresh = false, paused = false, fromStart 
     if (gen !== S.gen || playbackListeners.signal.aborted) return;
   }
 
+  if (data?.code === 'YUEYUE_VERIFICATION_REQUIRED') return verificationRequired();
   if (!data || !data.url || typeof data.url !== 'string' || !/^https?:/i.test(data.url)) {
     const msg = (data && (data.message || data.error || data.msg)) || '未返回可播放地址';
     return fail('parse', String(msg), undefined, loginPrompt(data, S, 'play'));
@@ -575,7 +576,8 @@ function mountStream(gen, startSeek, useHls, extSubs, paused, driver, recovery) 
     doSelect(startSeek,{paused,fromStart:true,recovery:next});
     return true;
   } : null;
-  function browserError({code,playlist,missing}) {
+  function browserError({code,playlist,missing,verification}) {
+    if (verification) return verificationRequired();
     if (missing) return fail('unavailable', '当前线路没有提供可播放的视频（HTTP '+missing+'）');
     if (playlist) return fail('network','HLS 错误：'+playlist);
     if (S.remuxActive) return remux.fail('decode');
@@ -649,6 +651,10 @@ function unmountStream() {
   engine.close();
 }
 
+function verificationRequired() {
+  return fail('verification', '悦悦要求验证，未提供正片。请在悦悦完成验证后重试，或更换站点。');
+}
+
 function fail(kind, msg, stage, login = null) {
   if (S.gen <= 0 || S.failedGen === S.gen) return;
   S.failedGen = S.gen;
@@ -668,7 +674,7 @@ function fail(kind, msg, stage, login = null) {
   ExtAudio.stop();
   unmountStream();
   const failingGen = S.gen;
-  const permanent = ['login', 'quota', 'unavailable'].includes(reason);
+  const permanent = ['login', 'quota', 'unavailable', 'verification'].includes(reason);
   if (S.startMs == null && !permanent) store.recordHealth(payload.stationId, false, performance.now() - S.playStarted, true);
   logDiag({
     event: 'play_fail', kind, reason, mediaError,
@@ -681,6 +687,13 @@ function fail(kind, msg, stage, login = null) {
     S.playCache.delete(S.lastPlayCacheKey);
   }
   S.lastPlayCacheKey = null;
+  clearTimeout(S.watchdog);
+  clearTimeout(S.slowHintTimer);
+  // 站点验证影响同站的所有线路。保留手动重试，验证后重新取链。
+  if (reason === 'verification') {
+    S.audioSwitchCtx = null;
+    return fatal(msg);
+  }
   // 自动换线切过去的转码线失败：回退原线路（静音可播优先于彻底失败）。
   // 起播失败多为冷启动超时等瞬时原因——首次冷却 2 分钟后自动重试，
   // 连续 2 次才停用自动换线（避免在多条转码线间来回死循环）
@@ -703,8 +716,6 @@ function fail(kind, msg, stage, login = null) {
     doSelect(ctx.pos);
     return;
   }
-  clearTimeout(S.watchdog);
-  clearTimeout(S.slowHintTimer);
   // stoken / 过期 / 转存 → 刷新详情重试同集（60s 限流）
   if (reason === 'refresh' && Date.now() - S.lastDetailRefresh > 60000) {
     S.lastDetailRefresh = Date.now();
@@ -1791,7 +1802,6 @@ async function bootstrap() { window.__bootDone = true;
     let data = null;
     try {
       // CMS 的两个首播请求分别给网关预留 2 秒通信时间。临时网络故障只重试一次。
-      const TRANSIENT = /超时|timeout|abort|network|econn|socket|fetch|ENOTFOUND|EAI_AGAIN|ETIMEDOUT/i;
       const fetchDetail = attempt => safeFetchJson(payload.detailUrl, {
         id: payload.vodId, ...(payload.isCms && { vod_name: payload.vod?.vod_name, openAttempt:attempt+1 })
       }, payload.isCms ? (attempt === 0 ? 8500 : 14000) : 60000);
@@ -1810,11 +1820,10 @@ async function bootstrap() { window.__bootDone = true;
           break;
         } catch (e1) {
           if (showDetailLogin(e1)) return;
-          if (!TRANSIENT.test(String(e1.message || e1))) throw e1;
-          transientErr = String(e1.message || e1);
+          transientErr = detailFailureNotice({ message: String(e1.message || e1) });
+          if (!transientErr) throw e1;
         }
       }
-      if (transientErr) throw new Error(transientErr);
       // 引擎明确错误必须如实透出：原实现把 {error:"九七未返回分享链接…"}
       // 吞成通用「未获取到影片详情」，掩盖了真实原因（实测反馈）
       const showShareCopy = (shareUrl) => {
@@ -1826,9 +1835,13 @@ async function bootstrap() { window.__bootDone = true;
           catch { toast('复制分享链接失败', 'err'); }
         };
       };
-      if (data?.error) {
-        showShareCopy(data.shareUrl);
-        throw new Error(String(data.error));
+      if (data?.error || transientErr) {
+        showShareCopy(data?.shareUrl || (S.siteKey === 'push' ? payload.vodId : ''));
+        if (transientErr && S.siteKey === 'push') {
+          throw new Error(/超时|timeout|abort|ETIMEDOUT/i.test(transientErr)
+            ? '网盘分享解析超时，请稍后重试' : '网盘分享解析时网络连接中断，请稍后重试');
+        }
+        throw new Error(transientErr || String(data.error));
       }
       const vod = (data.list || [])[0];
       if (!vod) throw new Error((data && data.msg) || '未获取到影片详情');

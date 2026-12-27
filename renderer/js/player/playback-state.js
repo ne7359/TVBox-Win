@@ -26,11 +26,11 @@ export function playbackFailure(kind, message) {
   if (/stoken|过期|转存/i.test(text)) return 'refresh';
   if (/超时|abort|timeout/i.test(text)) return 'timeout';
   if (/没有可播放|未解析出可播放|未返回可播放地址|未获取到影片详情|未返回选集|没有解析出线路/.test(text)) return 'no_media';
-  if (/network|econn|socket|fetch|连接中断/i.test(text)) return 'network';
+  if (/network|econn|socket|fetch|连接中断|ENOTFOUND|EAI_AGAIN|域名解析失败|没有可用的公网解析结果/i.test(text)) return 'network';
   return kind;
 }
 
-const TRANSIENT_DETAIL = /超时|timeout|abort|network|econn|socket|fetch|ENOTFOUND|EAI_AGAIN|ETIMEDOUT/i;
+const TRANSIENT_DETAIL = /超时|timeout|abort|network|econn|socket|fetch|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|连接中断|域名解析失败|没有可用的公网解析结果/i;
 
 // 后端会把瞬时故障放在 error、msg 或 message 中；只有尚未返回可用选集时才重试。
 export function detailFailureNotice(data) {
@@ -74,9 +74,10 @@ export function loginPrompt(data, site, stage = 'detail') {
 }
 
 export function episodeNumber(name) {
-  const text = String(name || '').normalize('NFKC')
-    .replace(/^\[\s*[\d.]+\s*[kmgt]i?b\s*\]\s*/i, '')
-    .replace(/【[^】]*】$/g, '').replace(/\.(?:mp4|mkv|avi|srt|ass|vtt|ssa)$/i, '').trim();
+  const full = String(name || '').normalize('NFKC').replace(/^\[\s*[\d.]+\s*[kmgt]i?b\s*\]\s*/i, '');
+  const folder = full.match(/\.[a-z0-9]+(【(.+)】)$/i);
+  const file = folder ? full.slice(0,-folder[1].length) : full.replace(/【[^】]*】$/g, '');
+  const text = file.replace(/\.(?:mp4|mkv|avi|srt|ass|vtt|ssa)$/i, '').trim();
   const pair = text.match(/S(\d{1,2})[\s._-]*E(\d{1,3})(?!\d)/i)
     || text.match(/(?:^|\D)(\d{1,2})x(\d{1,3})(?!\d)/i)
     || text.match(/第\s*(\d{1,2})\s*季\s*第?\s*(\d{1,3})\s*[集话]/);
@@ -84,7 +85,19 @@ export function episodeNumber(name) {
   const single = text.match(/第\s*(\d{1,3})\s*[集话]/)
     || text.match(/(?:^|[^a-z])EP?[\s._-]*(\d{1,3})(?!\d)/i)
     || text.match(/^(\d{1,3})(?=$|[\s._-]+(?:[248]k|\d{3,4}p|uhd|web|zh|chs|cht)(?![a-z0-9]))/i);
-  return single ? { episode: Number(single[1]) } : null;
+  if (!single) return null;
+  // 合集中的同名 4.mp4 可属于不同季。以最近的明确季目录为准。
+  const season = folder?.[2].split('/').reverse().map(part =>
+    part.match(/第\s*([\d零〇一二两三四五六七八九十]+)\s*季/) ||
+    part.match(/^(?:S|Season\s*)(\d{1,2})$/i)).find(Boolean)?.[1];
+  const result = { episode: Number(single[1]) };
+  if (season) {
+    const digits = season.replace(/〇/g, '零').replace(/两/g, '二')
+      .replace(/[零一二三四五六七八九]/g, ch => '零一二三四五六七八九'.indexOf(ch))
+      .replace(/^(\d?)十(\d?)$/, (_, tens, ones) => (tens || '1') + (ones || '0'));
+    if (/^\d+$/.test(digits)) result.season = Number(digits);
+  }
+  return result;
 }
 
 // 不同网盘可能倒序、缺集或合并多季。只有唯一匹配才允许沿用播放进度。

@@ -6,7 +6,7 @@ const { rawBackendStream } = require('./backend-stream');
 const { handleContinuousStream } = require('./continuous');
 const { serveDirectCacheRange, pushStreamCache } = require('./stream-cache');
 const { subtitleTapFor } = require('./taps');
-const { isBackendProxyStreamUrl, streamDebug, runtime } = require('./runtime');
+const { BACKEND_URL, isBackendProxyStreamUrl, streamDebug, runtime } = require('./runtime');
 const { requestStream } = require('./outbound');
 const { accelerateTail } = require('./hls-tail');
 const { randomUUID } = require('node:crypto');
@@ -199,6 +199,13 @@ function handleStreamProxy(req, res, targetUrl, customHeadersStr, redirectDepth 
       'Access-Control-Allow-Headers': '*',
       'Access-Control-Expose-Headers': 'Content-Length, Content-Range, Accept-Ranges'
     };
+    // 只有内置悦悦清单能报告站点验证，普通 CDN 403 仍按网络错误处理。
+    if (proxyRes.statusCode === 403 && parsedUrl.origin === BACKEND_URL &&
+        /^\/spider\/wexYueYue\/(?:\d+\/)?proxy\/yueyue\/m3u8$/.test(parsedUrl.pathname) &&
+        proxyRes.headers['x-tvbox-playback-error'] === 'YUEYUE_VERIFICATION_REQUIRED') {
+      resHeaders['X-TVBox-Playback-Error'] = 'YUEYUE_VERIFICATION_REQUIRED';
+      resHeaders['Cache-Control'] = 'no-store';
+    }
     if (contentTypeHeader) resHeaders['Content-Type'] = contentTypeHeader;
     if (proxyRes.headers.etag) resHeaders.ETag = proxyRes.headers.etag;
     if (proxyRes.headers['last-modified']) resHeaders['Last-Modified'] = proxyRes.headers['last-modified'];

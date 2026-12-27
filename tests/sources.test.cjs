@@ -534,7 +534,7 @@ test('失败的分享只返回可读原因和原链接，不生成虚假选集�
     ['夸克分享中没有可播放的媒体文件', /没有可播放/],
     ['分享被取消 41011', /已失效/],
     ['Cookie 已过期', /登录/],
-    ['ECONNRESET', /超时/],
+    ['ECONNRESET', /网络连接中断|超时/],
     ['无法解析', /未解析/]
   ]) {
     const result = shareFailure(new Error(message + ' privatevalue'), url);
@@ -1177,4 +1177,48 @@ test('1.9.4 PornZooVideos 按 Java 爬虫对齐（老版 API）+ 登记的引擎
   for (const name of new Set(dispatched)) {
     if (name in adapters) assert.equal(typeof adapters[name], 'function', name + ' 不是函数');
   }
+});
+
+test('1.9.7 六站 Java 映射：YouJizz/SpankBang/RedTube/xHamster 新增 + PornHub/XVideos 校准', async () => {
+  const { resolveSiteEngine } = require('../lib/ext-source-engine')._internal;
+  const adapters = require('../lib/sources/adapters');
+  const site = (name, api, ext) => ({ name, api, type: 3, ext });
+  for (const [api, engine] of [['csp_Youjizz', 'youjizz'], ['csp_Spankbang', 'spankbang'],
+    ['csp_SpankbangGuard', 'spankbang'], ['csp_Redtube', 'redtube'],
+    ['csp_Xhamster', 'xhamster'], ['csp_Pornhub', 'pornhub'], ['csp_Xvideos', 'xvideos']]) {
+    assert.equal(resolveSiteEngine(site(api, api, {})).engine, engine, api);
+  }
+  for (const fn of ['youjizzEngineCall', 'spankbangEngineCall', 'redtubeEngineCall', 'xhamsterEngineCall']) {
+    assert.equal(typeof adapters[fn], 'function', fn);
+    assert.deepEqual(await adapters[fn](site('x', 'csp_X', {}), 'init', {}), { ok: true });
+  }
+  const P = adapters._didaParse;
+  // YouJizz dataEncodings 多清晰度，HLS 置顶
+  const yj = P.youjizzParseDetail(
+    '<meta property="og:title" content="演示"><script>var dataEncodings=' +
+    '[{"filename":"https://cdn.example/360.mp4","name":"360p"},' +
+    '{"filename":"https://cdn.example/master.m3u8","name":"HLS"},' +
+    '{"filename":"https://cdn.example/720.mp4","quality":"720p"}];</script>',
+    { host: 'https://www.youjizz.com', cookie: '' }, 'https://www.youjizz.com/videos/demo-1.html');
+  assert.match(yj.vod_play_url, /^HLS\$https:\/\/cdn\.example\/master\.m3u8#720p\$/);
+  // SpankBang stream_url_ 变量
+  const sb = P.spankbangParseDetail(
+    '<meta property="og:title" content="演示"><script>' +
+    "var stream_url_720p='https://cdn.example/720.mp4';" +
+    "var stream_url_m3u8='https://cdn.example/master.m3u8';</script>",
+    { host: 'https://spankbang.com', cookie: '' }, 'https://spankbang.com/abc/video/demo');
+  assert.match(sb.item.vod_play_url, /720p\$https:\/\/cdn\.example\/720\.mp4/);
+  assert.match(sb.item.vod_play_url, /HLS\$https:\/\/cdn\.example\/master\.m3u8/);
+  // xHamster initials 明文 sources + 混淆 URL 解密往返（明文 http 直通）
+  const xh = P.xhamsterParseDetail(
+    '<script>window.initials={"videoModel":{"title":"演示","thumbURL":"https://img.example/1.jpg",' +
+    '"sources":{"h264":{"720p":"https://cdn.example/720.mp4"},"download":{"720p":"https://cdn.example/dl.mp4"}}},' +
+    '"xplayerSettings":{"sources":{"hls":{"url":"https://cdn.example/master.m3u8"}}}};</script>',
+    { host: 'https://xhamster.com', cookie: '' }, 'https://xhamster.com/videos/demo-xh1');
+  assert.equal(xh.vod_name, '演示');
+  assert.match(xh.vod_play_url, /720p\$https:\/\/cdn\.example\/720\.mp4/);
+  assert.match(xh.vod_play_url, /HLS\$https:\/\/cdn\.example\/master\.m3u8/);
+  assert.doesNotMatch(xh.vod_play_url, /dl\.mp4/);
+  assert.equal(P.xhamsterDecipher('https://cdn.example/a.mp4'), 'https://cdn.example/a.mp4');
+  assert.equal(P.xhamsterDecipher('!!!'), '');
 });

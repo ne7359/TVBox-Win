@@ -194,13 +194,58 @@ async function fixture(t, serve) {
     const target = new URL(url);
     const via = options.localAddress || 'system';
     calls.push([target.host,target.pathname,via]);
-    return request(origin+target.pathname,{...options,headers:{...options.headers,via}},cb);
+    return request(origin+target.pathname+target.search,{...options,headers:{...options.headers,via}},cb);
   });
   t.after(()=>{
     for (const server of [gateway,cdn]) { server.closeAllConnections(); server.close(); }
   });
   return {calls, get:(url,options)=>fetch(base+'/api/stream?url='+encodeURIComponent(url),options)};
 }
+
+test('悦悦秒播的内部清单按 HLS 重写，网关携带播放请求头跟随分片 302 到 CDN', {timeout:5000}, async t=>{
+  const route = '/spider/wexYueYue/3/proxy/yueyue/';
+  const playlist = route+'m3u8?domain=test&path=list&type=wexfnw.m3u8';
+  const segment = route+'0?domain=test&path=segment&type=ts';
+  const cdn = '/video/0.ts?part=0&session=test';
+  const headers = {'User-Agent':'Mozi',Accept:'*/*',Badci:'test-marker'};
+  const seen = [];
+  const {calls} = await fixture(t,(req,res)=>{
+    seen.push([req.url,req.headers['user-agent'],req.headers.badci]);
+    if (req.url===playlist) return res.writeHead(200,{'Content-Type':'application/vnd.apple.mpegurl'})
+      .end('#EXTM3U\n#EXTINF:4,\n'+transport.ENGINE+segment+'\n#EXT-X-ENDLIST\n');
+    if (req.url===segment) return res.writeHead(302,{Location:'http://cdn.example'+cdn}).end();
+    if (req.url===cdn) return res.writeHead(200,{'Content-Type':'video/mp2t'}).end('segment bytes');
+    res.writeHead(404).end();
+  });
+  const params = new URLSearchParams({url:transport.ENGINE+playlist,headers:JSON.stringify(headers),hls:'playlist'});
+  const body = await (await fetch(base+'/api/stream?'+params)).text();
+  const part = body.split('\n')[2];
+  assert.match(part,/^\/api\/stream\?/);
+  const rewritten = new URL(part,base).searchParams;
+  assert.equal(rewritten.get('url'),transport.ENGINE+segment);
+  assert.equal(rewritten.get('hls'),'asset');
+  const media = await fetch(base+part);
+  assert.equal(media.status,200);
+  assert.equal(await media.text(),'segment bytes');
+  assert.deepEqual(calls,[['cdn.example','/video/0.ts','system']]);
+  assert.deepEqual(seen,[playlist,segment,cdn].map(path=>[path,headers['User-Agent'],headers.Badci]));
+});
+
+test('只有内置悦悦清单能转发验证标记，其他 403 不冒充站点验证', async t=>{
+  const path = '/spider/wexYueYue/3/proxy/yueyue/m3u8';
+  const marker = 'YUEYUE_VERIFICATION_REQUIRED';
+  const name = 'X-TVBox-Playback-Error';
+  const {get} = await fixture(t,(req,res)=>{
+    res.writeHead(403, req.url.endsWith('?ordinary') ? {} : {[name]:marker}).end('denied');
+  });
+  for (const [url,expected] of [[transport.ENGINE+path,marker],[transport.ENGINE+path+'?ordinary',null],
+      [transport.ENGINE+'/spider/other/3/proxy/yueyue/m3u8',null],['http://cdn.example'+path,null]]) {
+    const response = await get(url);
+    assert.equal(response.status,403);
+    assert.equal(response.headers.get(name),expected);
+    assert.equal(await response.text(),'denied');
+  }
+});
 
 test('未见过的域名从 403 和无效清单恢复，子清单、密钥和跨域分片复用并切换路径', {timeout:5000}, async t=>{
   const { calls,get } = await fixture(t,(req,res)=>{

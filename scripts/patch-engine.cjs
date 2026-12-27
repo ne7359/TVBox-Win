@@ -91,15 +91,41 @@ const detailPatches = [
    'return d.length?l0(Pl0(m,d)):{...g0(m),error:"片库资源接口已启用人机验证，桌面端暂时无法获取网盘选集，请更换站点或稍后重试"}}']
 ];
 
-function patchEngine(source) {
-  let result = patchBase(source);
-  for (const [before, after] of [...aliPatches, ...detailPatches]) {
+// 悦悦的验证信号可能出现在取链结果或实际清单。两处都在引擎内识别，
+// 避免把验证页面地址写入日志，或将占位片段继续交给播放器。
+const yueyuePatches = [
+  ['if(rGt(l)){let T=String(l.check_page_url||"").trim();throw console.warn(`[WexAiYueYue] play verify required, vodId=${s[3]}, collectionId=${s[0]}, checkUrl=${T}`),new Error("' +
+    String.raw`\u60A6\u60A6\u89E6\u53D1\u6ED1\u5757\u6821\u9A8C\uFF0C\u5F53\u524D\u8BBE\u5907ID\u9700\u8981\u9A8C\u8BC1")}`,
+    'if(rGt(l))return require("./site-access.cjs").yueyueVerification();'],
+  [String.raw`I=zjt(t),N=String(v.data||"").split(/\r?\n/).map(C=>`,
+    String.raw`I=zjt(t),lines=String(v.data||"").split(/\r?\n/),access=require("./site-access.cjs");if(access.isYueYueVerificationPlaylist(lines,y))return access.yueyueVerification(n);let N=lines.map(C=>`]
+];
+
+// 夸克分享的总数位于 metadata._total，旧 collectFiles 只取 data 且在第三层截断。
+// 仅替换分享枚举，继续使用提供方的登录、字段转换、文件筛选和播放接口。
+const quarkPatches = [
+  ['let s=[];return await this.collectFiles({shareId:t,stoken:n,folderId:"0",path:"",depth:0,files:s,visited:new Set}),lr("share.list.ok",',
+    'let s=await require("./quark-share.cjs").collectMediaFiles(this,t,n,{url:gr.shareDetailUrl,normalize:Da0,isMedia:LRt,join:URt,log:lr});return lr("share.list.ok",'],
+  // 取链刷新时，跨季同名文件不能互借凭证。
+  ['const hit=(fl||[]).find(x=>String(x.fileId||x.fid||"")===String(t.fid))||(fl||[]).find(x=>String(x.name||"")===String(t.fileName||""));const tk=',
+    'const hit=(fl||[]).find(x=>String(x.fileId||x.fid||"")===String(t.fid));const tk=']
+];
+
+function applyPatches(result, patches, name) {
+  for (const [before, after] of patches) {
     const oldCount = result.split(before).length - 1;
     const newCount = result.split(after).length - 1;
-    if (oldCount + newCount !== 1) throw Error('阿里云盘引擎锚点已变化，请核对 ' + before);
+    if (oldCount + newCount !== 1) throw Error(name + '引擎锚点已变化，请核对 ' + before);
     if (oldCount) result = result.replace(before, () => after);
   }
   return result;
+}
+
+function patchEngine(source) {
+  const result = applyPatches(patchBase(source), aliPatches, '阿里云盘');
+  const withDetail = applyPatches(result, detailPatches, '木偶/玩偶详情');
+  const withVerification = applyPatches(withDetail, yueyuePatches, '悦悦验证');
+  return applyPatches(withVerification, quarkPatches, '夸克分享');
 }
 
 if (require.main === module) {
@@ -109,6 +135,6 @@ if (require.main === module) {
     if (process.argv.includes('--check')) throw Error('引擎补丁不完整，请执行 npm run patch:engine 后复测');
     fs.writeFileSync(entry, result);
   }
-  console.log('引擎检查通过，已禁用每日转存，保留站点登录提示并接入阿里云盘');
+  console.log('引擎检查通过，已禁用每日转存，并检查站点验证、阿里云盘及夸克分享补丁');
 }
 module.exports = { patchEngine, patchBase };

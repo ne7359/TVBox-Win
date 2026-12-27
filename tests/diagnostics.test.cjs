@@ -30,6 +30,19 @@ test('高频推流和健康检查按时间窗口合并，不保留带有签名�
   assert(events.some(e => e.event === 'early_close'));
 });
 
+test('夸克目录诊断只记录分页和文件计数，不保留目录名及凭证', () => {
+  const lines = [];
+  const sink = compactBackendLog(line => lines.push(JSON.parse(line)));
+  sink.line('[QuarkPlay] ' + JSON.stringify({ step:'share.detail.page.ok', depth:4, page:3,
+    listCount:21, total:221, fileCount:'private', stoken:'private', path:'private', shareId:'private' }));
+  sink.flush();
+  assert.equal(lines[0].depth,4);
+  assert.equal(lines[0].page,3);
+  assert.equal(lines[0].listCount,21);
+  assert.equal(lines[0].total,221);
+  assert(!JSON.stringify(lines).includes('private'));
+});
+
 test('播放日志只保留允许的字段和数字，丢弃直链、异常正文和请求头', () => {
   const d = playbackLog({ event: 'play_ok', session: 'test', durationMs: 1300.3, site: 'https://example.test/key', stage: 'buffer',
     pan: true, headers: { Cookie: 'privatevalue' }, readyMs: 1599.7, msg: 'raw', url: 'unknown', mediaMs: NaN }, '1.6.6');
@@ -43,6 +56,36 @@ test('播放日志只保留允许的字段和数字，丢弃直链、异常正�
   assert.equal(playbackLogLevel({ event: 'mpv_fallback' }), 'warn');
   assert.equal(playbackLogLevel({ event: 'play_ok' }), 'info');
   assert.equal(playbackLogLevel({ event: 'remux_frame' }), 'debug');
+});
+
+test('HLS 恢复日志与预览保留错误枚举、状态码和独立重试次数，过滤其他内容', () => {
+  const stamp = '[2026-12-12T17:11:22.000Z] ';
+  const version = '1.7.33';
+  for (const [action, httpStatus, hlsAttempt] of [['retry', 0, 1], ['verification', 403, 0],
+    ['switch-line', 404, 0], ['escalate', 502, 3], ['recover-media', 0, 2]]) {
+    const event = { event: 'hls_recovery', attempt: 7, type: 'networkError', details: 'fragLoadError',
+      action, httpStatus, hlsAttempt };
+    const clean = playbackLog({ ...event, url: 'https://example.test/private', headers: { Cookie: 'private' },
+      response: { text: 'private' }, networkDetails: { statusText: 'private' } }, version);
+    assert.deepEqual(clean, { version, ...event });
+    const preview = logPreview('play-debug.log', stamp + JSON.stringify(clean));
+    assert.deepEqual(JSON.parse(preview.slice(stamp.length)), clean);
+  }
+  assert.deepEqual(playbackLog({ event: 'hls_recovery', action: 'private', type: 'privateError',
+    details: 'https://example.test/private', httpStatus: 123456, hlsAttempt: -1 }, version),
+    { version, event: 'hls_recovery' });
+  assert.deepEqual(playbackLog({ event: 'play_ok', action: 'retry', type: 'networkError',
+    details: 'keyLoadError', hlsAttempt: 1 }, version), { version, event: 'play_ok' });
+});
+
+test('HLS 日志白名单覆盖当前打包的错误枚举', () => {
+  const Hls = require('../renderer/assets/hls.min.js');
+  for (const type of Object.values(Hls.ErrorTypes)) {
+    assert.equal(playbackLog({ event: 'hls_recovery', type }).type, type);
+  }
+  for (const details of Object.values(Hls.ErrorDetails)) {
+    assert.equal(playbackLog({ event: 'hls_recovery', details }).details, details);
+  }
 });
 
 test('设置窗口读取旧日志时隐藏地址、账号字段和被截断的第一行', () => {

@@ -17,6 +17,9 @@ const internal=local('protocol');
 internal.register(require('electron').protocol);
 const errors=[];
 const events = [];
+const verificationRequests = [];
+const yueyueApi = '/spider/wexYueYue/3';
+const yueyuePlaylist = yueyueApi + '/proxy/yueyue/m3u8';
 const phases = { initCount: 0, resolves: 0, searches: 0, translations: 0, recommendedCategoryCalls: 0, resourcePaging: false };
 let inPlayer = false;
 const sites=['a','b'].map(key=>({key,name:key,api:'/spider/'+key}));
@@ -150,6 +153,25 @@ const stub=http.createServer(async(req,res)=>{
     }
   }
   if (url.endsWith('/init')) phases.initCount++;
+  if (url === yueyueApi + '/play') {
+    const { id } = JSON.parse(Buffer.concat(body).toString());
+    verificationRequests.push(id);
+    const result = id === 'manifest' || id === 'transient'
+      ? { url: transport.ENGINE + yueyuePlaylist + '?type=wexfnw.m3u8' }
+      : { code: 'YUEYUE_VERIFICATION_REQUIRED' };
+    return res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(result));
+  }
+  if (url === yueyuePlaylist) {
+    verificationRequests.push('playlist');
+    // hls.js 首次请求和内置的一次重试均失败，检查外层恢复是否真的重新取清单。
+    if (verificationRequests[0] === 'transient' && verificationRequests.length <= 3) {
+      return res.writeHead(500).end();
+    }
+    return res.writeHead(403, {
+      'Content-Type': 'application/json',
+      'X-TVBox-Playback-Error': 'YUEYUE_VERIFICATION_REQUIRED'
+    }).end('{}');
+  }
   if (url.endsWith('/play')) {
     phases.resolves++;
     await delay(80);
@@ -198,6 +220,34 @@ async function until(win,code) {
   for(let i=0;i<80;i++) { if(await run(win,code)) return;await delay(100); }
   console.error(await run(win,"document.body.innerText.slice(-400)"));
   throw Error('页面未达到预期状态 '+code);
+}
+
+async function checkYueyueVerification(base) {
+  const win = windowForTest(true);
+  try {
+    for (const id of ['resolve', 'manifest', 'transient']) {
+      const ep = { name: '第4集', id };
+      // 备选线路能匹配当前集，验证失败后仍应直接提示，避免无效换线。
+      const lines = [{ name: '首选', eps: [ep] }, { name: '备用', eps: [{ ...ep, id: 'alternate' }] }];
+      const args = { openedAt: Date.now(), sourceId: 'builtin', siteKey: 'nodejs_wexYueYue', siteName: '悦悦|秒播',
+        vodId: id, vod: { vod_name: '测试剧集' }, ep, lines, playUrl: '/api' + yueyueApi + '/play' };
+      const hash = new URLSearchParams({ p: Buffer.from(JSON.stringify(args)).toString('base64') });
+      const start = events.length;
+      verificationRequests.length = 0;
+      await win.loadURL(base + '/player.html?v=verify-' + id + '#' + hash);
+      await until(win, 'fatalBox.offsetWidth>0');
+      assert(await run(win, "fatalText.textContent.includes('验证') && fatalText.textContent.includes('更换站点')"));
+      const count = id === 'resolve' ? 0 : id === 'manifest' ? 1 : 3;
+      assert.deepEqual(verificationRequests, [id, ...Array(count).fill('playlist')]);
+      const reports = events.slice(start).filter(e => e.site === args.siteKey && e.event === 'hls_recovery');
+      const expected = [];
+      if (id === 'transient') expected.push(['retry', 'networkError', 500, 1]);
+      if (id !== 'resolve') expected.push(['verification', 'networkError', 403, id === 'transient' ? 1 : 0]);
+      assert.deepEqual(reports.map(e => [e.action, e.type, e.httpStatus, e.hlsAttempt]),
+        expected);
+    }
+  } finally { win.destroy(); }
+  console.log('PASS Yueyue verification at resolve and HLS manifest / no retry or same-site fallback');
 }
 
 async function checkSkipSegments(base, profile) {
@@ -834,6 +884,7 @@ app.whenReady().then(async()=>{
   assert.equal(phases.resolves, resolvesBefore);
   failed.destroy();
   console.log('PASS unavailable share / original link available / no playback request');
+  await checkYueyueVerification(base);
   const locked = windowForTest(true);
   const lockedPayload = { ...payload, siteKey:'nodejs_woniu4k', siteName:'蜗牛|4K', vodId:'login-required', openedAt:Date.now() };
   const beforeLogin = phases.resolves;

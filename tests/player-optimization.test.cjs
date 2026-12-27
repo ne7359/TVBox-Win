@@ -121,7 +121,7 @@ test('画面偏好进入用户数据白名单并拒绝非法值', () => {
   assert.throws(() => validate('tvbox_player_view', { aspect: 'auto', flip: 'mirror' }), /画面设置格式错误/);
 });
 
-test('浏览器 HLS 接线执行点播配置、网络恢复、媒体恢复和首片 404 换线', async t => {
+test('浏览器 HLS 接线执行点播配置、网络恢复、媒体恢复、首片 404 换线与验证提示', async t => {
   const originalWindow = global.window;
   class FakeHls {
     static isSupported() { return true; }
@@ -193,6 +193,8 @@ test('浏览器 HLS 接线执行点播配置、网络恢复、媒体恢复和首
   assert.equal(first.instance.config.startPosition, 12.5);
   first.instance.fire('error', { fatal: true, type: 'networkError', details: 'fragLoadError' });
   assert.match(first.notices.at(-1), /重新连接/);
+  assert.deepEqual(first.diagnostics, [{ event: 'hls_recovery', action: 'retry', type: 'networkError',
+    details: 'fragLoadError', httpStatus: 0, hlsAttempt: 1 }]);
   assert.equal(first.handle.diagnostics.pending, true);
   assert.equal(first.instance.startLoadCalls, 0);
   first.handle.close();
@@ -206,6 +208,8 @@ test('浏览器 HLS 接线执行点播配置、网络恢复、媒体恢复和首
   assert.equal(media.instance.swapCalls, 1);
   media.instance.fire('error', { fatal: true, type: 'mediaError', details: 'bufferAppendError' });
   assert.match(media.errors.at(-1).playlist, /多次恢复无效/);
+  assert.deepEqual(media.diagnostics.map(d => [d.action, d.hlsAttempt]),
+    [['recover-media', 1], ['recover-media', 2], ['escalate', 2]]);
   assert.equal(media.handle.diagnostics.mediaRecoveries, 3);
   media.handle.close();
 
@@ -215,6 +219,52 @@ test('浏览器 HLS 接线执行点播配置、网络恢复、媒体恢复和首
   });
   await Promise.resolve();
   assert.deepEqual(missing.errors, [{ missing: 404 }]);
+  assert.deepEqual(missing.diagnostics, [{ event: 'hls_recovery', action: 'switch-line',
+    type: 'networkError', details: 'fragLoadError', httpStatus: 404, hlsAttempt: 0 }]);
   assert.equal(missing.handle.diagnostics.networkRetries, 0);
   missing.handle.close();
+
+  const name = 'X-TVBox-Playback-Error';
+  const code = 'YUEYUE_VERIFICATION_REQUIRED';
+  const denial = { type: 'networkError', details: 'levelLoadError', response: { code: 403 } };
+  for (const networkDetails of [
+    { status: 403, headers: new Headers({ [name]: code, 'Set-Cookie': 'private' }) },
+    { status: 403, getResponseHeader: key => key === name ? code : null }
+  ]) {
+    const blocked = base({ canChangeLine: () => true });
+    blocked.instance.fire('error', { ...denial, fatal: false, networkDetails });
+    assert.deepEqual(blocked.errors, [{ verification: true }]);
+    blocked.instance.fire('error', { ...denial, fatal: true, networkDetails });
+    blocked.instance.video.dispatchEvent(new Event('error'));
+    assert.equal(blocked.errors.length, 1);
+    assert.deepEqual(blocked.diagnostics, [{ event: 'hls_recovery', action: 'verification',
+      type: 'networkError', details: 'levelLoadError', httpStatus: 403, hlsAttempt: 0 }]);
+    assert.equal(blocked.handle.diagnostics.pending, false);
+    blocked.handle.close();
+  }
+
+  const pending = base();
+  pending.instance.fire('error', { fatal: true, type: 'networkError', details: 'fragLoadError' });
+  assert.equal(pending.handle.diagnostics.pending, true);
+  pending.instance.fire('error', { fatal: true, type: 'networkError', details: 'manifestLoadError',
+    networkDetails: { status: 403, headers: new Headers({ [name]: code }) } });
+  assert.equal(pending.handle.diagnostics.pending, false);
+  assert.deepEqual(pending.errors, [{ verification: true }]);
+  assert.equal(pending.diagnostics.at(-1).hlsAttempt, 1);
+  pending.handle.close();
+
+  for (const networkDetails of [undefined, { headers: new Headers({ [name]: 'unknown' }) },
+    { getResponseHeader() { throw Error('unavailable'); } }]) {
+    const ordinary = base();
+    ordinary.instance.fire('error', { ...denial, fatal: true, networkDetails });
+    assert.match(ordinary.errors[0].playlist, /HTTP 403/);
+    assert.equal(ordinary.diagnostics[0].action, 'escalate');
+    ordinary.handle.close();
+  }
+  const other = base();
+  other.instance.fire('error', { ...denial, fatal: true, response: { code: 502 },
+    networkDetails: { headers: new Headers({ [name]: code }) } });
+  assert.equal(other.handle.diagnostics.pending, true);
+  assert.equal(other.diagnostics[0].httpStatus, 502);
+  other.handle.close();
 });
