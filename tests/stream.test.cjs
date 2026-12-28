@@ -270,3 +270,60 @@ test('跨相邻缓存段边界的闭区间请求拼接命中，不回源', () =>
   // 覆盖不完整时仍不命中，交给上游补齐。
   assert.equal(serveCached(res, { ...entry, total: 0 }, { start: 4, end: 12, streaming: false }, null), false);
 });
+
+test('客户端收满 Content-Length 即断开、chunked 终结块未到时，完整段仍留在缓存', async t => {
+  let releaseTail;
+  const { read, calls } = await fixture(t, (_req, res) => {
+    const sock = res.socket;
+    sock.write('HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 0-7/20\r\n' +
+      'Transfer-Encoding: chunked\r\nConnection: close\r\n\r\n8\r\nabcdefgh\r\n');
+    // 终结块迟迟不到：客户端按网关转发的 Content-Length 收满后断开，
+    // 这正是 Windows CI 上预读第二段被误删、切集回源重读的竞态。
+    releaseTail = () => { try { sock.end('0\r\n\r\n'); } catch {} };
+  }, { preview: true });
+  const first = await read('0-7');
+  assert.equal(first.headers.get('content-length'), '8');
+  const reader = first.body.getReader();
+  let got = '';
+  while (got.length < 8) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    got += Buffer.from(value).toString();
+  }
+  assert.equal(got, 'abcdefgh');
+  await reader.cancel();
+  await wait(120);
+  releaseTail();
+  const second = await read('2-5');
+  assert.equal(await second.text(), 'cdef');
+  assert.equal(second.headers.get('x-tvbox-cache'), 'hit');
+  assert.equal(calls.length, 1);
+});
+
+test('预读第二段没留在缓存时，finishPan 用已校验字节物化合并段', () => {
+  const { finishPan } = require('../main/gateway/episode-cache');
+  const { serveCached } = require('../main/gateway/backend-stream');
+  const url = 'http://localhost/spider/a/proxy/quark/skip2.wav';
+  const head = { total: 10, buf: Buffer.from('abcdefghij') };
+  // 只有第一段在缓存（第二段竞态丢失），跨界请求原本会回源。
+  pushStreamCache.set('/spider/a/proxy/quark/skip2.wav', {
+    total: 10, contentType: 'audio/wav', at: 0, bytes: 6, budget: 1 << 20,
+    runs: [{ start: 0, filled: 6, done: true, buf: Buffer.from('abcdef') }]
+  });
+  try {
+    assert.equal(finishPan(url, head), 10);
+    const entry = pushStreamCache.get('/spider/a/proxy/quark/skip2.wav');
+    assert.equal(entry.bytes, 10);
+    let body;
+    const res = { writeHead: () => {}, end: b => { body = b; } };
+    assert.equal(serveCached(res, entry, { start: 4, end: 9, streaming: false }, null), true);
+    assert.equal(body.toString(), 'efghij');
+    // 已有段与 head 字节不一致（版本已变）时不动缓存。
+    entry.runs = [{ start: 0, filled: 6, done: true, buf: Buffer.from('XXXXXX') }];
+    entry.bytes = 6;
+    assert.equal(finishPan(url, head), 0);
+    assert.equal(entry.runs.length, 1);
+  } finally {
+    pushStreamCache.delete('/spider/a/proxy/quark/skip2.wav');
+  }
+});

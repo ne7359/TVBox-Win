@@ -346,17 +346,33 @@ async function checkSkipSegments(base, profile, settingsWindow) {
       '重新开启预加载后设置未持久化');
     const warmed = ['resolve', 'bytes=0-2097151', 'bytes=2097152-2880043'];
     // 预加载是异步的（解析 + 后续进度事件触发预读 + 网关分段读取），
-    // 隐藏窗口 timeupdate 稀疏时固定等到某个进度点会竞态。等请求序列
-    // 稳定完成（最长 15 秒），断言本身不变；失败时带现场诊断。
-    for (let i = 0; i < 150 && JSON.stringify(nextEpisodeRequests) !== JSON.stringify(warmed); i++)
+    // 隐藏窗口 timeupdate 稀疏时固定等到某个进度点会竞态。只等请求发出
+    // 还不够：第二段限速预读可能仍在填充，此时切集按设计会中止在途预读
+    // 并自行补读缺失部分（多出回源请求、preparedBytes 也未就绪）。等请求
+    // 序列发出且缓存段完整落盘（最长 15 秒），断言本身不变；失败带诊断。
+    const { pushStreamCache } = local('gateway/stream-cache');
+    const cacheComplete = () => {
+      const entry = pushStreamCache.get('/spider/a/proxy/quark/skip2.wav');
+      let pos = 0;
+      for (const run of (entry?.runs || []).filter(r => r.done).sort((a, b) => a.start - b.start)) {
+        if (run.start > pos) break;
+        pos = Math.max(pos, run.start + run.filled);
+      }
+      return pos >= 2880044;
+    };
+    for (let i = 0; i < 150 && (JSON.stringify(nextEpisodeRequests) !== JSON.stringify(warmed) || !cacheComplete()); i++)
       await delay(100);
-    if (JSON.stringify(nextEpisodeRequests) !== JSON.stringify(warmed)) {
+    if (JSON.stringify(nextEpisodeRequests) !== JSON.stringify(warmed) || !cacheComplete()) {
       const diag = await run(win, `JSON.stringify({t:video.currentTime,dur:video.duration,
         paused:video.paused,seeking:video.seeking,ready:video.readyState,net:video.networkState,
         rate:video.playbackRate,buffered:[...Array(video.buffered.length)].map((_,i)=>
         [video.buffered.start(i),video.buffered.end(i)]),
         info:document.querySelector('#infoPanel')?.textContent?.slice(0,200)})`);
-      assert.deepEqual(nextEpisodeRequests, warmed, '预加载请求未按预期发出，现场：' + diag);
+      const runs = pushStreamCache.get('/spider/a/proxy/quark/skip2.wav')?.runs
+        .map(r => [r.start, r.filled, r.done]);
+      assert.deepEqual(nextEpisodeRequests, warmed,
+        '预加载未完成，缓存段：' + JSON.stringify(runs) + '，现场：' + diag);
+      assert(cacheComplete(), '预加载请求已发出但缓存段未完整落盘：' + JSON.stringify(runs));
     }
     assert(await run(win, playing));
     assert(await run(win, "document.querySelector('.ep-chip.playing')?.textContent==='01' && !loadingBox.offsetWidth"));

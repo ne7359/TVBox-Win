@@ -136,19 +136,30 @@ async function prepareFile(job, head, seconds) {
   return parts;
 }
 
-// 原画代理已在 rawBackendStream 中按真实路径缓存。只合并同版本下两个完整的相邻区间。
+// 原画代理已在 rawBackendStream 中按真实路径缓存。把预读确认过的字节
+// 物化为一段完整的合并 run：两段预读各自落缓存时，某段可能因客户端
+// 收满断开等竞态没留在缓存里（切集跨段请求就会回源重读），而 head.buf
+// 是本次预读刚从同一地址、同一总长读回并校验过的字节，可以直接补齐。
+// 已有 done run 与 head 重叠部分必须逐字节一致，版本对不上就不动缓存。
 function finishPan(url, head) {
   const u = new URL(url);
   const entry = pushStreamCache.get(u.pathname + u.search);
   if (!entry || entry.total !== head.total) return 0;
-  const first = entry.runs.find(r => r.done && !r.start);
-  if (!first) return 0;
-  const second = entry.runs.find(r => r.done && r.start === first.filled && first.filled + r.filled === head.buf.length);
-  if (second && first.buf.equals(head.buf.subarray(0, first.filled)) && second.buf.equals(head.buf.subarray(first.filled))) {
-    entry.runs = entry.runs.filter(r => r !== first && r !== second);
-    entry.runs.unshift({ start: 0, filled: head.buf.length, bound: head.buf.length, parts: [], done: true, buf: head.buf });
+  if ((entry.etag && head.etag && entry.etag !== head.etag) ||
+      (entry.modified && head.modified && entry.modified !== head.modified)) return 0;
+  const overlapping = entry.runs.filter(r => r.done && r.start < head.buf.length && r.start + r.filled > 0);
+  for (const run of overlapping) {
+    const from = Math.max(0, run.start);
+    const to = Math.min(head.buf.length, run.start + run.filled);
+    if (!run.buf.subarray(from - run.start, to - run.start).equals(head.buf.subarray(from, to))) return 0;
   }
-  return entry.runs.find(r => r.done && !r.start)?.filled || 0;
+  // 只替换被 head 完全覆盖的 run；延伸到 head 之外的已缓存段保留。
+  const replaced = overlapping.filter(r => r.start + r.filled <= head.buf.length);
+  entry.bytes += head.buf.length - replaced.reduce((n, r) => n + r.filled, 0);
+  entry.runs = entry.runs.filter(r => !replaced.includes(r));
+  entry.runs.unshift({ start: 0, filled: head.buf.length, bound: head.buf.length, parts: [], done: true, buf: head.buf });
+  entry.at = Date.now();
+  return head.buf.length;
 }
 
 async function prepare(job, input) {
@@ -265,4 +276,4 @@ function preparedHls(params) {
   return job.resources;
 }
 
-module.exports = { handleNextEpisode, servePrepared, preparedHls, stopAll, usage };
+module.exports = { handleNextEpisode, servePrepared, preparedHls, stopAll, usage, finishPan };

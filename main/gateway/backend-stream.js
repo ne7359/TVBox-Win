@@ -191,7 +191,12 @@ function rawBackendStream(res, opts) {
     });
     if (CONT_DEBUG) contDbg('[' + tag + '] ' + (reason || (short ? 'short' : 'end')) + ' bytes=' + received + ' detached=' + detached);
     if (run) {
-      if (run.filled && !short && !reason) {
+      // 网关向客户端转发了 Content-Length，客户端收满即断开时，chunked
+      // 终结块可能还没到（Windows 上分包更明显）：字节已完整收到并通过
+      // 区间校验，不能因「客户端关闭」把完整段从缓存里删掉，否则切集时
+      // 跨段请求会回源重读已预读的字节。未收满（short）仍照常丢弃。
+      const complete = run.filled && !short && response?.length != null && received === response.length;
+      if (complete && (!reason || reason === 'client closed')) {
         finalizeRun(run);
         if (range.streaming && !detached && !resumed && playback && response.total) {
           entry.lastRead = { playback, next: range.start + received, at: Date.now(), elapsedMs };
