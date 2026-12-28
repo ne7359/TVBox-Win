@@ -117,8 +117,10 @@ test('顺播逐步合并分段，随机跳转回落小段，精确请求按原�
     pos += buf.length;
   }
   assert.equal((await (await read(24 * MiB + '-')).arrayBuffer()).byteLength, 2 * MiB);
+  const before = calls.length;
   assert.equal((await (await read('0-' + (4 * MiB - 1))).arrayBuffer()).byteLength, 4 * MiB);
-  assert.equal(calls.at(-1), 'bytes=0-' + (4 * MiB - 1));
+  // 精确区间跨相邻缓存段边界时拼接命中，不再回源。
+  assert.equal(calls.length, before);
 });
 
 test('半途断开只补缺少的后缀，返回内容、缓存和字节统计均一致', async t => {
@@ -251,4 +253,20 @@ test('在线程仍在填充时不向另一请求交付可能被丢弃的缓存�
   assert.equal(await (await read('0-2')).text(), 'abc');
   assert.equal(calls.length, 2);
   await pending.arrayBuffer();
+});
+
+test('跨相邻缓存段边界的闭区间请求拼接命中，不回源', () => {
+  const { serveCached } = require('../main/gateway/backend-stream');
+  const entry = { total: 10, contentType: 'audio/wav', at: 0, runs: [
+    { start: 0, filled: 6, done: true, buf: Buffer.from('abcdef') },
+    { start: 6, filled: 4, done: true, buf: Buffer.from('ghij') }
+  ] };
+  let head, body;
+  const res = { writeHead: (code, headers) => { head = { code, headers }; }, end: b => { body = b; } };
+  assert.equal(serveCached(res, entry, { start: 4, end: 8, streaming: false }, null), true);
+  assert.equal(head.code, 206);
+  assert.equal(head.headers['Content-Range'], 'bytes 4-8/10');
+  assert.equal(body.toString(), 'efghi');
+  // 覆盖不完整时仍不命中，交给上游补齐。
+  assert.equal(serveCached(res, { ...entry, total: 0 }, { start: 4, end: 12, streaming: false }, null), false);
 });

@@ -340,9 +340,14 @@ async function checkSkipSegments(base, profile, settingsWindow) {
     assert.deepEqual(nextEpisodeRequests, []);
     const beforeNext = events.length;
     await run(settingsWindow, 'swPreResolveNext.click()');
-    await until(win, playing + ' && video.currentTime>52');
     const warmed = ['resolve', 'bytes=0-2097151', 'bytes=2097152-2880043'];
+    // 预加载是异步的（解析 + 后续进度事件触发预读 + 网关分段读取），
+    // 隐藏窗口 timeupdate 稀疏时固定等到某个进度点会竞态。等请求序列
+    // 稳定完成（最长 15 秒），断言本身不变。
+    for (let i = 0; i < 150 && JSON.stringify(nextEpisodeRequests) !== JSON.stringify(warmed); i++)
+      await delay(100);
     assert.deepEqual(nextEpisodeRequests, warmed);
+    assert(await run(win, playing));
     assert(await run(win, "document.querySelector('.ep-chip.playing')?.textContent==='01' && !loadingBox.offsetWidth"));
     assert.equal(profile({ op: 'get', key: 'tvbox_play_history' }).value.find(row => row.vodId === work.vodId).epId, 'skip1');
     // 不派发模拟 ended 事件。真实定位到离结尾还有 12 秒，等待播放器跳尾并在下一集跳片头。

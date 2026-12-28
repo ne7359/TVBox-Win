@@ -108,8 +108,11 @@ const segments = {
   get skipIntro() { return skipIntroSec(); },
   get skipOutro() { return skipOutroSec(); }
 };
+function skipAllowed() {
+  return !payload.live && S.siteKey !== '__lives__' && currentLine()?.name !== '直播' && !isAliPreview();
+}
 function canSkip() {
-  if (payload.live || S.siteKey === '__lives__' || currentLine()?.name === '直播' || isAliPreview()) return false;
+  if (!skipAllowed()) return false;
   if (!(segments.skipIntro > 0 || segments.skipOutro > 0)) return false;
   // 时长已知时片头+片尾必须小于总时长，避免短视频被整集跳过。
   return !Number.isFinite(video.duration) || video.duration <= 0 ||
@@ -119,6 +122,13 @@ store.onBroadcast(({ type, data }) => {
   if (type === 'pre-resolve-changed' && S.options) {
     S.options.preResolveNext = store.getSettings().preResolveNext;
     if (!S.options.preResolveNext) episodeResolver.cancelNext();
+    // 重新开启时立即评估预加载，不等下一次 timeupdate（隐藏窗口里
+    // timeupdate 可能很稀疏，CI 冒烟曾因此在断言时还没发出解析请求）。
+    else if (S.canplayed && !video.paused && !video.seeking && !payload.live &&
+        S.siteKey !== '__lives__' && !isAliPreview() && S.stallAt == null) {
+      episodeResolver.prepareNext(currentLine(), S.epIndex, video,
+        segments.skipOutro && canSkip() ? segments.skipOutro : 0);
+    }
   }
 });
 const instanceId = crypto.randomUUID();
@@ -384,7 +394,8 @@ async function doSelect(startSeek, { refresh = false, paused = false, fromStart 
   S.audioTracks = []; S.embeddedSubs = []; S.mediaContainer = '';
   subtitles.reset();
   $('#btnAudio').classList.add('hidden');
-  if (!fromStart && !startSeek && currentLine()?.eps.length > 1) startSeek = Math.max(0, skipIntroSec());
+  if (!fromStart && !startSeek && currentLine()?.eps.length > 1 && skipAllowed())
+    startSeek = Math.max(0, skipIntroSec());
   S.skippedEnd = false;
   ExtAudio.stop();   // 换流/换集/换线：旧流的外置音频立即停
   prebuffer.stop();   // 换流/换集/换线：旧流的暂停预取立即停（已囤缓存保留，回看仍可命中）

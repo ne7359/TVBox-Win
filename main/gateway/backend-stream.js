@@ -43,19 +43,30 @@ function serveCached(res, entry, range, audioTrack, allowPrefix=false) {
   // 连续流可从缓存先交付首段，再精确补尾。普通闭区间请求仍需完整命中。
   const target = streaming ? start : Math.min(end, entry.total ? entry.total - 1 : Infinity,
     allowPrefix ? start + 64*1024 - 1 : Infinity);
-  let run;
-  for (const candidate of entry.runs) {
-    const tail = candidate.start + candidate.filled;
-    if (!candidate.done || candidate.start > start || tail <= target) continue;
-    if (!run || tail > run.start + run.filled) run = candidate;
+  // 沿相邻已完成 run 链拼接交付：预读分两段落缓存时，跨段边界的闭区间
+  // 请求（Chromium 任意对齐）也应命中，不能因单段不完整覆盖就回源。
+  const chunks = [];
+  let pos = start;
+  while (pos <= end) {
+    let run;
+    for (const candidate of entry.runs) {
+      const tail = candidate.start + candidate.filled;
+      if (!candidate.done || candidate.start > pos || tail <= pos) continue;
+      if (!run || tail > run.start + run.filled) run = candidate;
+    }
+    if (!run) break;
+    const last = Math.min(end, run.start + run.filled - 1);
+    chunks.push(run.buf.subarray(pos - run.start, last + 1 - run.start));
+    pos = last + 1;
+    if (pos > target && !streaming) break;
   }
-  if (!run) return false;
-  const last = Math.min(end, run.start + run.filled - 1);
+  if (pos <= target) return false;
+  const last = pos - 1;
   if (last < start) return false;
   // 单字节长度探测或过短的缓存片段不适合作为播放器文件头。
   if (streaming && !start && last + 1 < Math.min(entry.total || Infinity, 256 * 1024)) return false;
   // 未收完整的段可能在补流时发现文件变化，不能提前交给其他消费者。
-  const bytes = run.buf;
+  const bytes = chunks.length === 1 ? chunks[0] : Buffer.concat(chunks, last + 1 - start);
   res.writeHead(206, {
     'Content-Type': entry.contentType || 'video/mp4',
     'Content-Range': 'bytes ' + start + '-' + last + '/' + (entry.total || '*'),
@@ -66,7 +77,7 @@ function serveCached(res, entry, range, audioTrack, allowPrefix=false) {
     ...(entry.modified ? { 'Last-Modified': entry.modified } : {}),
     'Access-Control-Allow-Origin': '*'
   });
-  res.end(swapHeader(bytes.subarray(start - run.start, last + 1 - run.start), audioTrack));
+  res.end(swapHeader(bytes, audioTrack));
   entry.at = Date.now();
   return true;
 }
@@ -356,4 +367,4 @@ function rawBackendStream(res, opts) {
   attempt();
 }
 
-module.exports = { rawBackendStream };
+module.exports = { rawBackendStream, serveCached };
