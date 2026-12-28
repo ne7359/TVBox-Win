@@ -340,13 +340,24 @@ async function checkSkipSegments(base, profile, settingsWindow) {
     assert.deepEqual(nextEpisodeRequests, []);
     const beforeNext = events.length;
     await run(settingsWindow, 'swPreResolveNext.click()');
+    assert(await run(settingsWindow, "swPreResolveNext.classList.contains('on')"),
+      '重新开启预加载后开关未亮（设置保存可能失败）');
+    assert.equal(profile({ op: 'get', key }).value.preResolveNext, true,
+      '重新开启预加载后设置未持久化');
     const warmed = ['resolve', 'bytes=0-2097151', 'bytes=2097152-2880043'];
     // 预加载是异步的（解析 + 后续进度事件触发预读 + 网关分段读取），
     // 隐藏窗口 timeupdate 稀疏时固定等到某个进度点会竞态。等请求序列
-    // 稳定完成（最长 15 秒），断言本身不变。
+    // 稳定完成（最长 15 秒），断言本身不变；失败时带现场诊断。
     for (let i = 0; i < 150 && JSON.stringify(nextEpisodeRequests) !== JSON.stringify(warmed); i++)
       await delay(100);
-    assert.deepEqual(nextEpisodeRequests, warmed);
+    if (JSON.stringify(nextEpisodeRequests) !== JSON.stringify(warmed)) {
+      const diag = await run(win, `JSON.stringify({t:video.currentTime,dur:video.duration,
+        paused:video.paused,seeking:video.seeking,ready:video.readyState,net:video.networkState,
+        rate:video.playbackRate,buffered:[...Array(video.buffered.length)].map((_,i)=>
+        [video.buffered.start(i),video.buffered.end(i)]),
+        info:document.querySelector('#infoPanel')?.textContent?.slice(0,200)})`);
+      assert.deepEqual(nextEpisodeRequests, warmed, '预加载请求未按预期发出，现场：' + diag);
+    }
     assert(await run(win, playing));
     assert(await run(win, "document.querySelector('.ep-chip.playing')?.textContent==='01' && !loadingBox.offsetWidth"));
     assert.equal(profile({ op: 'get', key: 'tvbox_play_history' }).value.find(row => row.vodId === work.vodId).epId, 'skip1');

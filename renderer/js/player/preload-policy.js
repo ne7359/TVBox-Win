@@ -35,9 +35,14 @@ export function createPreloadPolicy(now = () => performance.now()) {
     const last = samples.at(-1);
     if (last) {
       const dt = (t - last.t) / 1000;
-      if (dt < 0 || dt > 2.5 || rate !== last.rate || pos < last.pos - 0.1 ||
+      // 隐藏窗口（尤其 Windows CI）timeupdate 可能数秒才来一次。只要位置
+      // 推进与间隔相符，就仍是连续播放，不能因事件稀疏把观察期清零，
+      // 否则稳定期永远凑不满、预加载永远不触发。推进对不上（暂停后
+      // 恢复、跳转）才重置。
+      if (dt < 0 || dt > 12 || rate !== last.rate || pos < last.pos - 0.1 ||
           (resuming && dt >= 0.5 && pos - last.pos < 0.5 * rate * dt) ||
-          pos - last.pos > rate * dt + 1 || edge < last.edge - 1) {
+          pos - last.pos > rate * dt + 1 ||
+          (dt > 2.5 && pos - last.pos < rate * dt - 1.5) || edge < last.edge - 1) {
         reset();
         return wait;
       }
@@ -45,7 +50,7 @@ export function createPreloadPolicy(now = () => performance.now()) {
     if (!last || t - last.t >= 500) {
       const { inputBps = 0, mediaBps = 0, idle = false } = measure?.() || {};
       samples.push({ t, pos, rate, ahead, edge, inputBps, mediaBps, idle });
-      while (samples.length && t - samples[0].t > 8500) samples.shift();
+      while (samples.length && t - samples[0].t > 12500) samples.shift();
     }
     const first = samples[0];
     const elapsed = (t - first.t) / 1000;
@@ -61,12 +66,22 @@ export function createPreloadPolicy(now = () => performance.now()) {
     // 手动切集可能发生在任意位置。先让本集稳定起播，整集已就绪时仍限制提前下载的速度。
     if (complete) return { ...earlyIdle, complete: true };
 
-    // 达到内核的缓存上限后可能长期停读。必须由内核明确报告空闲，
-    // 不能单凭读速为零或尾部另有一个缓存区间就判定本集已缓冲完毕。
+    // 达到内核的缓存上限后可能长期停读。优先由内核明确报告空闲；
+    // 直连播放没有码率测量时，Windows Chromium 可能长期保持
+    // networkState=loading 且缓冲边缘静止（已达缓存上限），此时边缘
+    // 整个稳定期不动、余量充足也可视为停读。已知码率却零输入是
+    // 断网迹象，不走这条；早期（剩余 >2 分钟）仍只认明确空闲。
     const idleStart = samples[samples.findLastIndex(s => !s.idle) + 1];
-    if (ahead >= 28 && video.readyState >= 4 && idleStart && t - idleStart.t >= 1500) {
+    const edges = samples.map(s => s.edge);
+    // 内核报过空闲又取消说明它恢复了读取，不走静止边缘这条。
+    const staticEdge = !early && !samples.some(s => s.mediaBps > 0 || s.idle) &&
+      elapsed >= stableSeconds && Math.max(...edges) - Math.min(...edges) <= 0.1;
+    if (ahead >= 28 && video.readyState >= 4 &&
+        ((idleStart && t - idleStart.t >= 1500) || staticEdge)) {
       // 从实际停读时刻计时，避免启动时的一次读取令整个观察窗口重置。
-      if (t - idleStart.t < stableSeconds * 1000) return observe;
+      const idleMs = idleStart && t - idleStart.t >= stableSeconds * 1000
+        ? t - idleStart.t : staticEdge ? elapsed * 1000 : t - idleStart.t;
+      if (idleMs < stableSeconds * 1000) return observe;
       if (early) return ahead >= 45 ? earlyIdle : observe;
       const large = ahead >= 48;
       return { ready: true, idle: true, capBytes: (large ? 8 : 2) * MiB,

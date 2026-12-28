@@ -1394,6 +1394,25 @@ const monitor = createPlaybackMonitor(video, S, {
   }
 });
 const monitorTimer = setInterval(monitor.check, 2500);
+// 预加载评估不能只靠 timeupdate：隐藏窗口里该事件可能数秒才来一次
+// （Windows CI 冒烟曾因此一直不触发下一集解析）。周期评估兜底，
+// 同时重读开关设置，跨窗口广播偶发丢失也能自愈。
+const preloadTimer = setInterval(() => {
+  if (!S.options || !S.canplayed || video.paused || video.seeking || dragging ||
+      S.remuxPending || pendingAudioSwitch || S.skippedEnd ||
+      !Number.isFinite(video.duration) || video.duration <= 0) return;
+  const enabled = store.getSettings().preResolveNext;
+  if (enabled !== S.options.preResolveNext) {
+    S.options.preResolveNext = enabled;
+    if (!enabled) { episodeResolver.cancelNext(); return; }
+  }
+  if (S.options.preResolveNext && !payload.live && S.siteKey !== '__lives__' &&
+      !isAliPreview() && S.stallAt == null) {
+    const skipOutro = segments.skipOutro && canSkip() ? segments.skipOutro : 0;
+    if (!(skipOutro && video.duration - video.currentTime <= skipOutro))
+      episodeResolver.prepareNext(currentLine(), S.epIndex, video, skipOutro);
+  }
+}, 2000);
 video.addEventListener('progress', updateProgressUI);
 
 // 慢定位提示：网盘原画 seek 需要新建上游会话，长距离跳转 3s+ 无响应时
@@ -1490,6 +1509,7 @@ window.addEventListener('pagehide', () => {
   if (S.progress) store.broadcast('history-updated', {});
   monitor.summary('close');
   clearInterval(monitorTimer);
+  clearInterval(preloadTimer);
   clearInterval(episodeTimer);
   clearTimeout(S.watchdog);
   clearTimeout(S.slowHintTimer);

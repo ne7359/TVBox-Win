@@ -130,6 +130,46 @@ test('开始预读后缓冲下降、网速骤降或跳转及时让路，完整�
   assert.equal(drop(10,90,slow).capBytes,8*1048576);
 });
 
+test('隐藏窗口稀疏进度事件与静止缓冲边缘仍能触发预读（Windows CI 回归）',async()=>{
+  const { createPreloadPolicy } = await policy;
+  const vid = (pos, edge) => ({ currentTime: pos, duration: 180, playbackRate: 1,
+    readyState: 4, paused: false, seeking: false, ended: false,
+    buffered: { length: 1, start: () => 0, end: () => edge } });
+  // timeupdate 每 3 秒一次：位置推进与间隔相符，观察期不能被清零。
+  let t = 0;
+  const sparse = createPreloadPolicy(() => t);
+  let plan;
+  for (let i = 0; i <= 4; i++) {
+    t = i * 3000;
+    plan = sparse.assess(vid(50 + i * 3, 120), 24, () => ({ idle: true }));
+    if (i < 2) assert(!plan.ready);
+  }
+  assert(plan.ready && plan.idle);
+  // 推进对不上间隔（暂停后恢复）仍重置，不误判稳定。
+  t = 0;
+  const resumed = createPreloadPolicy(() => t);
+  resumed.assess(vid(50, 120), 24, () => ({ idle: true }));
+  t = 6000;
+  assert(resumed.assess(vid(51, 120), 24, () => ({ idle: true })).stop);
+  // 直连无码率测量、缓冲边缘静止且余量充足：视为已达缓存上限停读。
+  t = 0;
+  const capped = createPreloadPolicy(() => t);
+  for (let i = 0; i <= 12; i++) {
+    t = i * 500;
+    plan = capped.assess(vid(50 + i * 0.5, 120), 24, () => ({ idle: false }));
+    if (i < 10) assert(!plan.ready);
+  }
+  assert(plan.ready && plan.idle && plan.bytesPerSecond === 768 * 1024);
+  // 已知码率却零输入是断网迹象，静止边缘不放行。
+  t = 0;
+  const stalled = createPreloadPolicy(() => t);
+  for (let i = 0; i <= 12; i++) {
+    t = i * 500;
+    assert(!stalled.assess(vid(50 + i * 0.5, 120), 24,
+      () => ({ idle: false, inputBps: 0, mediaBps: 4000000 })).ready);
+  }
+});
+
 test('低速打断后保留地址，稳定恢复只补试一次，旧请求返回不覆盖结果', async()=>{
   const { createEpisodeResolver } = await import('../renderer/js/player/episode-resolver.js');
   const attempts = [];
