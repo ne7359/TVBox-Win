@@ -53,11 +53,13 @@ function open(target, options, limit) {
 }
 
 // 直接用播放器要读的 GET 做判断。没有把响应交付给播放器之前才允许换路。
-async function requestStream(target, options, { group, kind, tag }, paths = network) {
+async function requestStream(target, options, { group, kind, tag, preload }, paths = network) {
   const host = target.hostname;
   const internal = transport.socketPath(target);
   if (!internal && external(host)) await paths.checkProxy();
-  const routes = paths.plan(internal ? '' : host, group);
+  const plan = paths.plan(internal ? '' : host, group);
+  // 推测请求不与当前播放争用重试，也不改变站点的前台选路记录。
+  const routes = preload ? plan.slice(0, 1) : plan;
   for (const [i,route] of routes.entries()) {
     options.signal.throwIfAborted();
     const last = i === routes.length-1;
@@ -68,7 +70,7 @@ async function requestStream(target, options, { group, kind, tag }, paths = netw
       response = await open(target, connection, timeout);
       const status = response.statusCode;
       streamDebug(tag+' path='+route.kind+' attempt='+(i+1)+'/'+routes.length+' status='+status);
-      if (retryStatus(status) && !internal) {
+      if (!preload && retryStatus(status) && !internal) {
         paths.reject(host,route,group);
         if (!last) { response.destroy(); continue; }
       }
@@ -85,10 +87,10 @@ async function requestStream(target, options, { group, kind, tag }, paths = netw
         if (!response.readableLength) throw Error('Empty stream');
         response.setTimeout(options.timeout);
         response.once('error', () => {
-          if (!internal && !options.signal.aborted) paths.reject(host,route,group,true);
+          if (!preload && !internal && !options.signal.aborted) paths.reject(host,route,group,true);
         });
       }
-      if (!internal) paths.accept(host,route,group);
+      if (!preload && !internal) paths.accept(host,route,group);
       // 只在原地址、同一网络路径单次请求，不复用换路逻辑或跟随额外重定向。
       const readRange = kind === 'asset' && !internal && !options.headers?.range
         ? (start, end, etag, signal) => open(target, {
@@ -99,7 +101,7 @@ async function requestStream(target, options, { group, kind, tag }, paths = netw
     } catch (error) {
       response?.destroy();
       if (options.signal.aborted) throw error;
-      if (!internal) paths.reject(host,route,group);
+      if (!preload && !internal) paths.reject(host,route,group);
       streamDebug(tag+' path='+route.kind+' failed='+(error.code || error.name));
       if (last) throw error;
     }

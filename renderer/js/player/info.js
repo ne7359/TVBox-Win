@@ -44,6 +44,7 @@ export function infoPanel(video, state, details, onOffset) {
     const stallMs = (state.stallMs || 0) + (state.stallAt != null ? t - state.stallAt : 0);
     const rows = [
       ['播放内核', state.mpv ? 'libmpv · '+(state.hwdec && state.hwdec!=='no' ? state.hwdec : '软件解码') : 'Chromium'],
+      ...(state.mpv && state.hlsGateway ? [['HLS 取流', '本机网关']] : []),
       ...(state.mpv ? [['画面输出', state.mpv.canvas.dataset.surface==='d3d11' ? 'D3D11 共享纹理' : state.mpv.canvas.dataset.surface==='iosurface' ? 'IOSurface 共享纹理' : state.mpv.canvas.dataset.surface==='rgbx' ? '软件渲染' : '初始化中']] : []),
       ...(state.mpv && /^(pq|hlg)$/i.test(state.transfer) ? [['片源动态范围','HDR · '+state.transfer.toUpperCase()]] : []),
       ...(state.mpv && state.cacheMiB ? [['原生缓存上限',state.cacheMiB+' MiB']] : []),
@@ -67,6 +68,10 @@ export function infoPanel(video, state, details, onOffset) {
       ['网关流缓存', (cache / 1048576).toFixed(1) + ' MiB'],
       ['已解码数据', (decoded / 1048576).toFixed(1) + ' MiB'],
       ['线路解析', state.resolveMs != null ? (state.resolveMs / 1000).toFixed(2) + ' 秒' + (state.fromCache ? ' · 缓存' : '') : '—'],
+      ...(state.preparedBytes ? [['切集前已缓存', (state.preparedBytes / 1048576).toFixed(2) + ' MiB']] : []),
+      ...(d.nextBytes ? [['下一集已缓存', (d.nextBytes / 1048576).toFixed(2) + ' MiB' +
+        (d.preloadStatus ? ' · ' + d.preloadStatus : '')]] :
+        d.preloadStatus ? [['下一集预加载', d.preloadStatus]] : []),
       ['媒体加载', state.mediaMs != null ? (state.mediaMs / 1000).toFixed(2) + ' 秒' : '—'],
       [state.gen > 1 ? '本次起播' : '点击到可播放', state.startMs != null ? (state.startMs / 1000).toFixed(2) + ' 秒' : '加载中']
     ];

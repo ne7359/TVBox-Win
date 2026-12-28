@@ -119,6 +119,10 @@ function handleRequest(req, res) {
     });
   }
   if (pathname === '/api/stream/cache-info') return json(res, 200, prefetch.cacheInfo());
+  if (pathname === '/api/stream/prefetch/next') {
+    if (req.method !== 'POST' || !isLocalRequest(req)) return json(res, 403, { error: 'Forbidden' });
+    return prefetch.handleNextEpisode(req, res);
+  }
   if (prefetchRoutes.has(pathname)) return prefetch.handlePrefetch(req, res, pathname, searchParams);
   if (pathname === '/api/stream' || pathname === '/api/stream/continuous') {
     const target = searchParams.get('url');

@@ -23,6 +23,7 @@ test('每日转存补丁可重复应用，遇到未知引擎布局停止', () =>
   assert.throws(() => patchEngine(current + 'Be0={quark:'), /阿里云盘/);
   assert.throws(() => patchEngine(current.replace('access.isYueYueVerificationPlaylist', 'unknown')), /悦悦验证/);
   assert.throws(() => patchEngine(current.replace('require("./quark-share.cjs")', 'unknown')), /夸克分享/);
+  assert.throws(() => patchEngine(current.replace('createPlayLinks(this,t,n,s,lr)', 'unknown')), /夸克转存/);
   assert.throws(() => patchEngine(start), /蜗牛详情/);
   assert.throws(() => patchEngine(original + detail), /蜗牛详情/);
   assert.throws(() => patchEngine(original + original), /启动逻辑/);

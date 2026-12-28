@@ -151,6 +151,14 @@ try {
 make('-f','lavfi','-i','testsrc2=size=512x288:rate=24:duration=152',
  '-f','lavfi','-i','anullsrc=channel_layout=stereo:sample_rate=48000:duration=152',
  '-c:v','libx264','-preset','ultrafast','-threads','3','-g','48','-c:a','aac','-movflags','+faststart','seek-long.mp4');
+const {episodeOffset}=require('../main/gateway/episode-index');
+for (const [name,seconds] of [['seek-long.mp4',55],['long.mkv',500]]) {
+  const data=fs.readFileSync(path.join(dir,name));
+  const read=(start,size)=>data.subarray(start,start+size);
+  const offset=await episodeOffset(read(0,2097152),data.length,seconds,read);
+  assert(offset>6*1048576 && offset<10*1048576, '未找到关键帧 '+name);
+  console.log('PASS episode seek index',name,seconds,offset);
+}
 cp.execFileSync(process.execPath,[path.resolve(__dirname,'seek-delay.cjs'),path.join(dir,'seek-long.mp4')],{
   env:{...process.env,TVBOX_WIN_BACKEND_PORT:'',TVBOX_WIN_PORT:''},stdio:'inherit',windowsHide:true,timeout:25000
 });
@@ -159,15 +167,24 @@ for (const name of ['sample.mp4','sample.m3u8']) {
   env:{...process.env,TVBOX_WIN_BACKEND_PORT:'',TVBOX_WIN_PORT:''},stdio:'inherit',windowsHide:true,timeout:18000
  });
 }
+// 模拟夸克原画 89 秒、约 4 MiB、索引在文件尾的 MP4 短集。
+make('-f','lavfi','-i','testsrc2=size=256x144:rate=12:duration=89',
+ '-f','lavfi','-i','anullsrc=channel_layout=stereo:sample_rate=48000:duration=89',
+ '-c:v','libx264','-preset','ultrafast','-threads','2','-g','24','-b:v','384k','-c:a','aac','episode.mp4');
+make('-i','episode.mp4','-c','copy','-f','hls','-hls_time','2','-hls_list_size','0',
+  '-hls_segment_filename','paced_%02d.ts','paced.m3u8');
+make('-stream_loop','2','-i','episode.mp4','-c','copy','-f','hls','-hls_time','2','-hls_list_size','0',
+  '-hls_segment_filename','early_%03d.ts','early.m3u8');
 const qualityEnv={...process.env,TVBOX_TEST_HLS:dir};
 delete qualityEnv.ELECTRON_RUN_AS_NODE;
 cp.execFileSync(require('electron'),[path.resolve(__dirname,'quality.cjs')],{
-  env:qualityEnv,stdio:'inherit',windowsHide:true,timeout:45000
+  env:qualityEnv,stdio:'inherit',windowsHide:true,timeout:165000
 });
 cp.execFileSync(process.execPath, [path.resolve(__dirname, '../scripts/smoke.js')], {
  env: { ...process.env, Path: path.dirname(ff) + path.delimiter + process.env.PATH,
+   TVBOX_TEST_NEXT: path.join(dir, 'episode.mp4'),
    TVBOX_TEST_NATIVE: path.join(dir, 'sample.mkv'), TVBOX_TEST_MEDIA: path.join(dir, 'sample.mp4'), TVBOX_TEST_MKV: path.join(dir, 'long.mkv') },
- stdio: 'inherit', windowsHide: true, timeout: 75000
+ stdio: 'inherit', windowsHide: true, timeout: 105000
 });
 })().catch(e => { console.error(e); process.exitCode = 1 }).finally(() => {
  origin.closeAllConnections(); origin.close();

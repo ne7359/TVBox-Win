@@ -50,6 +50,7 @@ test('夸克四层目录按外层总数翻页，跨季同名剧集按目录和�
   for (const [i, season] of [[0, '2'], [101, '10']]) {
     assert.equal(files[i].name, '001.mp4');
     assert.equal(files[i].path, '合集/视频/原画/第'+season+'季');
+    assert.equal(files[i].parentId, season);
     assert.equal(files[i].shareFidToken, 'token-'+season+'-1');
     assert.equal(files[i+1].name, '2.mp4');
     assert.equal(files[i+9].name, '10.mp4');
@@ -73,6 +74,7 @@ test('夸克无总数满页时继续读，兼容 data.total，按文件 ID 去�
   });
   assert.deepEqual(calls, [['0', 1], ['0', 2], ['A', 1], ['A', 2]]);
   assert.equal(files.length, 101);
+  assert.equal(files[0].parentId, '0');
   assert.equal(files.at(-1).path, 'A');
 });
 

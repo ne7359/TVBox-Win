@@ -102,14 +102,36 @@ const yueyuePatches = [
 ];
 
 // 夸克分享的总数位于 metadata._total，旧 collectFiles 只取 data 且在第三层截断。
-// 仅替换分享枚举，继续使用提供方的登录、字段转换、文件筛选和播放接口。
+// 继续使用提供方的登录、字段转换、文件筛选和播放接口。
 const quarkPatches = [
   ['let s=[];return await this.collectFiles({shareId:t,stoken:n,folderId:"0",path:"",depth:0,files:s,visited:new Set}),lr("share.list.ok",',
     'let s=await require("./quark-share.cjs").collectMediaFiles(this,t,n,{url:gr.shareDetailUrl,normalize:Da0,isMedia:LRt,join:URt,log:lr});return lr("share.list.ok",'],
-  // 取链刷新时，跨季同名文件不能互借凭证。
-  ['const hit=(fl||[]).find(x=>String(x.fileId||x.fid||"")===String(t.fid))||(fl||[]).find(x=>String(x.name||"")===String(t.fileName||""));const tk=',
-    'const hit=(fl||[]).find(x=>String(x.fileId||x.fid||"")===String(t.fid));const tk=']
+  ['if(lr("save.task.poll.ok",', 'if(require("./quark-save.cjs").checkTask(s),lr("save.task.poll.ok",'],
+  ['shareId:c[n(499,"suPw")],stoken:l,fileName:m[n(668,"7Fnd")]',
+    'shareId:c[n(499,"suPw")],stoken:l,parentId:m.parentId,fileName:m[n(668,"7Fnd")]'],
+  ['this.post(gr.saveFileUrl,{fid_list:[t.fid],fid_token_list:[t.shareFidToken],pdir_fid:"0",',
+    'this.post(gr.saveFileUrl,{fid_list:[t.fid],fid_token_list:[t.shareFidToken],pdir_fid:t.parentId||"0",']
 ];
+
+// 夸克和 UC 有多个同名方法。只替换带夸克日志标识的区间。
+function patchQuarkSave(source) {
+  const sections = [
+    ['async createPlayLinks(t,n,s){', '}async collectFiles({shareId:t,stoken:n,folderId:s,path:c,depth:l,files:d,visited:m}){if(!(l>gr.maxDepth',
+      'let c="";try{lr("play.create.start",', 'return require("./quark-save.cjs").createPlayLinks(this,t,n,s,lr)'],
+    ['async ensureSaveDir(){', '}async saveFile(t,n){return lr("save.file.start",',
+      'if(this.saveDirId)return lr("save.dir.cache.hit",', 'return require("./quark-save.cjs").ensureDirectory(this,gr,lr)']
+  ];
+  for (const [begin, end, original, replacement] of sections) {
+    const anchor = begin + replacement + end;
+    if (source.includes(anchor) && source.split(anchor).length === 2 && !source.includes(begin + original)) continue;
+    const start = source.indexOf(begin + original);
+    const stop = source.indexOf(end);
+    if (start < 0 || stop <= start || source.lastIndexOf(begin + original) !== start ||
+        source.lastIndexOf(end) !== stop || source.includes(anchor)) throw Error('夸克转存引擎锚点已变化，请核对 ' + begin);
+    source = source.slice(0, start) + begin + replacement + source.slice(stop);
+  }
+  return source;
+}
 
 function applyPatches(result, patches, name) {
   for (const [before, after] of patches) {
@@ -125,7 +147,7 @@ function patchEngine(source) {
   const result = applyPatches(patchBase(source), aliPatches, '阿里云盘');
   const withDetail = applyPatches(result, detailPatches, '木偶/玩偶详情');
   const withVerification = applyPatches(withDetail, yueyuePatches, '悦悦验证');
-  return applyPatches(withVerification, quarkPatches, '夸克分享');
+  return patchQuarkSave(applyPatches(withVerification, quarkPatches, '夸克分享'));
 }
 
 if (require.main === module) {

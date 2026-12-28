@@ -33,7 +33,7 @@ body { background: var(--bg-1); }
 .media-frame.flip-h { --flip-x: -1; }
 .media-frame.flip-v { --flip-y: -1; }
 
-.mpv-output {
+.mpv-output, .episode-frame {
   position: absolute;
   inset: 0;
   width: 100%; height: 100%;
@@ -49,8 +49,8 @@ body { background: var(--bg-1); }
   object-fit: contain;
   transition: transform 0.3s;
 }
-.media-frame[data-fit="cover"] :is(#video, .mpv-output) { object-fit: cover; }
-.media-frame[data-fit="stretch"] :is(#video, .mpv-output) { object-fit: fill; }
+.media-frame[data-fit="cover"] :is(#video, .mpv-output, .episode-frame) { object-fit: cover; }
+.media-frame[data-fit="stretch"] :is(#video, .mpv-output, .episode-frame) { object-fit: fill; }
 #video.rot90 { transform: rotate(90deg) scale(var(--rot-scale, 1)); }
 #video.rot180 { transform: rotate(180deg); }
 #video.rot270 { transform: rotate(270deg) scale(var(--rot-scale, 1)); }

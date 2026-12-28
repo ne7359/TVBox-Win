@@ -4,13 +4,27 @@
  * 以及线路/选集解析（vod_play_from / vod_play_url $$$ # $ 规范）。
  */
 
-export function safeFetchJson(url, postData, timeoutMs = 60000, signal = null) {
+// Fastify 的 error 通常是 HTTP 状态名，具体网盘提示在 message 中。
+// 不把上游地址、带值的凭据或异常堆栈带入提示框与复制诊断。
+export function sharePlayError(data, fallback) {
+  const error = typeof data?.error === 'string' ? data.error.trim() : '';
+  const generic = /^(?:Internal Server Error|Bad Request|Unauthorized|Forbidden|Not Found|Bad Gateway|Service Unavailable|Gateway Timeout)$/i;
+  const detail = [data?.message, data?.msg].find(s => typeof s === 'string' && s.trim());
+  const text = error && !generic.test(error) ? error : detail?.trim() || error;
+  if (!text || text.length > 180 || /[\r\n?=&\\]|\/\/|https?%3a|\bbearer\s|[\w-]{32,}/i.test(text) ||
+      /(?:cookie|token|authorization|password|凭据|密码)(?:\s*[:：]|\s+[a-z0-9._~-]+)/i.test(text)) {
+    return fallback;
+  }
+  return text;
+}
+
+export function safeFetchJson(url, postData, timeoutMs = 60000, signal = null, priority = 'auto') {
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), timeoutMs);
   const abort = () => ctl.abort();
   if (signal?.aborted) abort();
   else signal?.addEventListener('abort', abort, { once: true });
-  const opts = { method: postData ? 'POST' : 'GET', signal: ctl.signal, headers: {} };
+  const opts = { method: postData ? 'POST' : 'GET', signal: ctl.signal, priority, headers: {} };
   if (postData) {
     opts.headers['content-type'] = 'application/json';
     opts.body = JSON.stringify(postData);
@@ -22,7 +36,13 @@ export function safeFetchJson(url, postData, timeoutMs = 60000, signal = null) {
       let data;
       if (r.status === 401) throw Object.assign(new Error('站点要求登录'), { status: 401 });
       try { data = JSON.parse(text); } catch { throw new Error(r.ok ? '站点返回数据不完整或格式错误' : '请求失败 HTTP ' + r.status); }
-      if (!r.ok) throw new Error(data?.error || data?.message || '请求失败 HTTP ' + r.status);
+      if (!r.ok) {
+        const fallback = '请求失败 HTTP ' + r.status;
+        if (/^\/api\/spider\/push\/(?:\d+\/)?play(?:\?|$)/.test(url)) {
+          throw new Error(sharePlayError(data, fallback));
+        }
+        throw new Error(data?.error || data?.message || fallback);
+      }
       if (data == null) throw new Error('站点返回数据不完整或格式错误');
       // 内置网关在服务未就绪或 5xx 时可能用旧列表返回 HTTP 200。
       if (typeof data === 'object' && r.headers?.get?.('X-Cache')?.startsWith('stale')) data._gatewayStale = true;

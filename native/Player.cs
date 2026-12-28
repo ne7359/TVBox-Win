@@ -205,6 +205,7 @@ internal static class Player {
         public string url {get;set;}
         public string[] headers {get;set;}
         public string proxy {get;set;}
+        public double start {get;set;}
     }
     static void Run(string pipe, bool hls, bool shared) {
         var playlist=hls ? json.Deserialize<Playlist>(Console.ReadLine()) : null;
@@ -218,6 +219,7 @@ internal static class Player {
             Option("flatten-editions","yes");
             Option("demuxer","lavf");
             Option("demuxer-lavf-format","hls");
+            if(playlist.start>0) Option("start",playlist.start.ToString("0.###",CultureInfo.InvariantCulture));
             Option("network-timeout","15");
             Option("demuxer-lavf-o","protocol_whitelist=[http,https,tls,tcp,crypto,data]");
             if(!String.IsNullOrEmpty(playlist.proxy)) Option("http-proxy",playlist.proxy);
@@ -264,6 +266,9 @@ internal static class Player {
         bool loaded=false,ended=false;
         var clock=System.Diagnostics.Stopwatch.StartNew();
         long next=0;
+        long nextSample=0;
+        double inputBps=0,mediaBps=0;
+        bool cacheIdle=false;
         for(;;) {
             int ev=Marshal.ReadInt32(mpv_wait_event(mpv,0.04));
             if(ev==1) return;
@@ -277,7 +282,16 @@ internal static class Player {
                 displayWidth=w; displayHeight=h; redraw.Set();
             }
             bool eof=Get("eof-reached")=="yes";
+            // 只读取本次播放的统计值。cache-speed 是字节/秒，音视频码率是比特/秒。
+            if(clock.ElapsedMilliseconds>=nextSample) {
+                nextSample=clock.ElapsedMilliseconds+1000;
+                inputBps=Number("cache-speed")*8;
+                double videoBps=Number("video-bitrate");
+                mediaBps=videoBps>0 || w==0 ? videoBps+Number("audio-bitrate") : 0;
+                cacheIdle=Get("demuxer-cache-idle")=="yes";
+            }
             Emit(new {kind="state",ready=ev==21,time=Number("time-pos"),duration=Number("duration"),
+                inputBps,mediaBps,cacheIdle,
                 buffered=Number("demuxer-cache-duration"),waiting=Get("paused-for-cache")=="yes",
                 frames=Number("estimated-frame-number"),drop=Number("frame-drop-count"),
                 transfer=Get("video-params/gamma"),hwdec=Get("hwdec-current"),cacheMiB=Number("demuxer-max-bytes")/1048576,hwRequested=Get("hwdec"),w,h,ended=eof && !ended});

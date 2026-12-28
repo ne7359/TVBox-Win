@@ -1,13 +1,17 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const engine=import('../renderer/js/player/engine.js');
-test('自动模式保留 MPV 优先级，私有播放列表由兼容播放器解析',async()=>{
+test('特殊请求头与内部媒体清单可通过网关交给 MPV，禁止把管理接口送给原生播放器',async()=>{
   const {chooseEngine}=await engine;
   const pick=overrides=>chooseEngine({native:true,preference:'auto',hls:true,media:'https://video.invalid/test.m3u8',...overrides});
   assert.equal(pick({headers:{Referer:'ok'}}),'mpv');
-  assert.equal(pick({headers:{Authorization:'private'}}),'browser');
+  assert.equal(pick({headers:{Authorization:'private'}}),'mpv');
+  assert.equal(pick({headers:{Cookie:'private'},preference:'mpv'}),'mpv');
+  assert.equal(pick({media:'http://tvbox-engine.invalid/spider/demo/3/proxy/hls/playlist.m3u8'}),'mpv');
+  assert.equal(pick({headers:{Cookie:'private'},preference:'browser'}),'browser');
+  assert.equal(pick({headers:{Cookie:'private'},recovery:{browser:true}}),'browser');
+  assert.equal(pick({media:'https://user:pass@example.test/v.m3u8'}),'browser');
   assert.equal(pick({headers:{'Accept-Language':'zh-CN','Cache-Control':'no-cache'}}),'mpv');
-  assert.equal(pick({headers:{Cookie:'private'},preference:'mpv'}),'browser');
   assert.equal(pick({media:'http://tvbox-engine.invalid/playlist'}),'browser');
   assert.equal(pick({hls:false,headers:{Cookie:'private'}}),'mpv');
   assert.equal(pick({preference:'browser'}),'browser');
@@ -37,8 +41,9 @@ test('HEVC/4K 自动走 libmpv，Chromium 解码失败自动切换且不循环',
   assert.equal(pick({}),'browser');
   assert.equal(pick({hevc:true}),'mpv');
   assert.equal(pick({recovery:{forceMpv:true}}),'mpv');
-  // 私有头 HLS 防泄漏不被 HEVC 越过；mpv 已失败（browser 恢复）不切回防循环
-  assert.equal(pick({hevc:true,hls:true,media:'https://video.invalid/x.m3u8',headers:{Cookie:'p'}}),'browser');
+  // 私有头 HLS 由本机网关取流（私有头只发原站）、libmpv 解码，HEVC 照常走 mpv；
+  // mpv 已失败（browser 恢复）不切回防循环
+  assert.equal(pick({hevc:true,hls:true,media:'https://video.invalid/x.m3u8',headers:{Cookie:'p'}}),'mpv');
   assert.equal(pick({hevc:true,recovery:{browser:true}}),'browser');
   assert.equal(pick({hevc:true,native:false}),'browser');
   // HEVC 起播前 mpv 失败：先降级软解重试，再退 Chromium

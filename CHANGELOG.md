@@ -1,5 +1,10 @@
 # 更新日志
 
+## v1.9.8（QTM影视，2026-12-28）
+
+- **合并上游 v1.7.36–v1.7.47**（只引用上游好的东西，QTM 定制逐项保留）：夸克临时转存自愈（41017 重建临时目录）、子目录取链、本人分享直接播放与转存错误中文提示；提前解析/智能预加载下一集（按网速与缓冲余量限速预读、长暂停恢复后补回缓存、设置中心「全局预加载下一集」开关）；MPV 网关播放（需特殊请求头/指定网络路径的 HLS 由本机网关取流、libmpv 解码，私有请求头只发原站）；原生 HLS 连播复用清单与起播分片、切集保留上一帧减少黑屏。
+- **碰撞保留 QTM**：上游片头尾弹窗（skip-dialog）不引入，预加载的跳片头/片尾时机改接 QTM 按作品秒数与全局兜底；B 键迷你进度条、HEVC 自动切内核、画面菜单、播放窗口显隐、mac mpv、全部站点映射不变；「定位当前」不恢复。
+
 ## v1.9.7（QTM影视，2026-12-27）
 
 - **六个 Java 爬虫映射**。YouJizz/SpankBang/RedTube/xHamster 新增 JS 引擎并登记 `csp_Youjizz`/`csp_Spankbang`/`csp_Redtube`/`csp_Xhamster`（含 Guard 变体）类名映射，多仓出现即无锁；PornHub 按 Java 版校准（new/mv/c{ID} 分类、详情列全部清晰度、get_media 二层展开、ext cookie）；XVideos 补标题/视频源兜底。ext 支持 `{host, cookie}`、JSON 串或裸 host 字符串。构建环境实测 YouJizz/RedTube/PornHub/XVideos 首页/分类/详情全通；xHamster 详情遇年龄验证页、SpankBang 返回 Cloudflare 挑战页，需用户网络实测或 ext 换镜像/填 cookie。

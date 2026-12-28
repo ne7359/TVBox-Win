@@ -9,6 +9,8 @@ const { subtitleTapFor } = require('./taps');
 const { BACKEND_URL, isBackendProxyStreamUrl, streamDebug, runtime } = require('./runtime');
 const { requestStream } = require('./outbound');
 const { accelerateTail } = require('./hls-tail');
+const { servePrepared } = require('./episode-cache');
+const { mediaUrl, hlsHeaders } = require('./hls-routing');
 const { randomUUID } = require('node:crypto');
 
 // 上游连接复用：HLS 一个视频几十段，每段省一次 TCP+TLS 握手（约 100-300ms/段）
@@ -59,6 +61,20 @@ function playbackWindow(req, res, key, playback) {
 // 否则重定向型直链（网盘 CDN 签名地址）预取写入与播放命中的键会对不上
 function handleStreamProxy(req, res, targetUrl, customHeadersStr, redirectDepth = 0, cacheKey = null, group) {
   cacheKey = cacheKey || targetUrl;
+  const params = new URL(req.url, 'http://localhost').searchParams;
+  const preload = params.get('preread') === '1';
+  const warm = params.get('warm');
+  const kind = params.get('hls');
+  if (kind === 'playlist' || kind === 'asset') {
+    try {
+      if (!mediaUrl(targetUrl)) throw Error('Invalid media');
+      customHeadersStr = hlsHeaders(customHeadersStr, targetUrl);
+    } catch {
+      res.writeHead(400);
+      return res.end();
+    }
+  }
+  if (warm && !preload && !redirectDepth && servePrepared(req, res, params, targetUrl, customHeadersStr)) return;
   let headers = {};
   if (customHeadersStr) {
     try {
@@ -73,7 +89,7 @@ function handleStreamProxy(req, res, targetUrl, customHeadersStr, redirectDepth 
   // （后端推流路径不走这里——rawBackendStream 有自己的 pushStreamCache 命中）
   const rangeMatch = /^bytes=(\d+)-(\d*)/i.exec(String(req.headers.range || ''));
   const rangeStart = rangeMatch ? Number(rangeMatch[1]) : -1;
-  if (rangeStart > 0 && !isBackendProxyStreamUrl(targetUrl)) {
+  if (!preload && !kind && rangeStart > 0 && !isBackendProxyStreamUrl(targetUrl)) {
     const hit = serveDirectCacheRange(res, cacheKey, rangeStart, rangeMatch[2] ? Number(rangeMatch[2]) + 1 : null);
     if (hit) return;
   }
@@ -85,9 +101,8 @@ function handleStreamProxy(req, res, targetUrl, customHeadersStr, redirectDepth 
   // 响应头含中文文件名会被 Node HTTP 解析器拒收（实测 muou 站夸克原画
   // 100% 复现 Invalid header value char → 502 → 播放器跳极速线）。
   // 改走原始 socket 转发（头清洗 + 206 补 CL + 超时重试）。
-  if (isBackendProxyStreamUrl(targetUrl)) {
+  if (kind !== 'playlist' && kind !== 'asset' && isBackendProxyStreamUrl(targetUrl)) {
     streamDebug(`${reqTag} start raw-backend-stream range=${req.headers.range || '-'} host=${parsedUrl.hostname}`);
-    const params = new URL(req.url, 'http://localhost').searchParams;
     const playback = params.get('playback');
     const pathWithQuery = parsedUrl.pathname + parsedUrl.search;
     const baidu = playback && /^\/spider\/[^/]+\/(?:\d+\/)?proxy\/baidu\//i.test(parsedUrl.pathname);
@@ -99,7 +114,7 @@ function handleStreamProxy(req, res, targetUrl, customHeadersStr, redirectDepth 
     }
     return rawBackendStream(res, {
       method: req.method, pathWithQuery, playback, pipelined,
-      preview: native && params.get('preview')==='1',
+      preview: preload || (native && params.get('preview')==='1'),
       cancelOnClose: native && params.get('seeknear')==='1',
       // 原生连续流可能在收到部分 206 后长期停住。正文看门狗从最后一个
       // 字节起算，触发后 rawBackendStream 只请求缺失后缀，不重发已播放内容。
@@ -112,8 +127,6 @@ function handleStreamProxy(req, res, targetUrl, customHeadersStr, redirectDepth 
       srcUrl: targetUrl, audioTrack
     });
   }
-  const params = new URL(req.url, 'http://localhost').searchParams;
-  const kind = params.get('hls');
   if (kind === 'playlist' && !headers.range && !headers['accept-encoding']) {
     headers['accept-encoding'] = 'gzip, deflate, br';
   }
@@ -130,10 +143,10 @@ function handleStreamProxy(req, res, targetUrl, customHeadersStr, redirectDepth 
   };
   requestStream(parsedUrl, {
     method: 'GET', signal: controller.signal,
-    agent: upstreamAgents[parsedUrl.protocol.replace(':', '')],
-    timeout: UPSTREAM_TIMEOUT,
+    agent: preload ? false : upstreamAgents[parsedUrl.protocol.replace(':', '')],
+    timeout: preload ? 10000 : UPSTREAM_TIMEOUT,
     headers: { ...headers, host: parsedUrl.host }
-  }, { group, kind, tag:reqTag }).then(({ response:proxyRes, body, readRange }) => {
+  }, { group, kind, tag:reqTag, preload }).then(({ response:proxyRes, body, readRange }) => {
     if (res.destroyed || controller.signal.aborted) return proxyRes.destroy();
     streamDebug(`${reqTag} response ${proxyRes.statusCode} ct=${proxyRes.headers['content-type'] || ''} cl=${proxyRes.headers['content-length'] || '-'} cr=${(proxyRes.headers['content-range'] || '-').slice(0, 40)}`);
     if ([301, 302, 303, 307, 308].includes(proxyRes.statusCode) && proxyRes.headers.location) {
@@ -148,6 +161,7 @@ function handleStreamProxy(req, res, targetUrl, customHeadersStr, redirectDepth 
       let redirectUrl;
       try {
         redirectUrl = new URL(proxyRes.headers.location, targetUrl).href;
+        if (kind === 'playlist' || kind === 'asset') customHeadersStr = hlsHeaders(customHeadersStr, targetUrl, redirectUrl);
       } catch (e) {
         if (!res.headersSent) {
           res.writeHead(502, { 'Content-Type': 'text/plain', 'Access-Control-Allow-Origin': '*' });
@@ -160,12 +174,23 @@ function handleStreamProxy(req, res, targetUrl, customHeadersStr, redirectDepth 
     }
 
     if (body !== undefined) {
+      // 同一清单的分片通常属于同一个源，避免为每行重复解析和编码长请求头。
+      const scoped = new Map();
+      const nativeHls = params.get('nativeHls') === '1';
       const proxied = (uri, playlist) => {
         const dest = new URL(uri, parsedUrl);
         if (!/^https?:$/.test(dest.protocol)) return uri;
-        return '/api/stream?url=' + encodeURIComponent(dest.href) +
-          '&headers=' + encodeURIComponent(customHeadersStr || '{}') +
-          '&hls=' + (playlist ? 'playlist' : 'asset') + '&net=' + encodeURIComponent(group.slice(1));
+        // 原生会话持有请求头和选路信息，长清单不能为每个分片重复拷贝这些字段。
+        const target = '/api/stream?url=' + encodeURIComponent(dest.href);
+        const type = playlist ? 'playlist' : 'asset';
+        if (nativeHls) return target + '&hls=' + type;
+        if (!scoped.has(dest.origin)) {
+          scoped.set(dest.origin, encodeURIComponent(hlsHeaders(customHeadersStr, parsedUrl, dest)));
+        }
+        return target +
+          '&headers=' + scoped.get(dest.origin) +
+          '&hls=' + type + '&net=' + encodeURIComponent(group.slice(1)) +
+          (warm ? '&warm=' + encodeURIComponent(warm) : '');
       };
       let variant = false;
       const rewritten = body.split('\n').map(line => {
@@ -232,7 +257,7 @@ function handleStreamProxy(req, res, targetUrl, customHeadersStr, redirectDepth 
         signal:controller.signal, readRange}) : proxyRes;
     stream.on('data', chunk => {
       runtime.streamBytes += chunk.length;
-      if (media) subtitleTapFor(cacheKey)?.feed(offset, chunk);
+      if (!preload && media) subtitleTapFor(cacheKey)?.feed(offset, chunk);
       offset += chunk.length;
     });
     stream.on('error', () => { if (!res.destroyed) res.destroy(); });

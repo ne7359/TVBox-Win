@@ -1,4 +1,5 @@
 const http = require('http');
+const episodes = require('./episode-cache');
 const { streamURL, isBackendProxyStreamUrl, runtime } = require('./runtime');
 const {
   STREAM_CACHE_ENTRY_BUDGET, STREAM_CACHE_ENTRY_BUDGET_MAX, pushStreamCache, directStreamCache,
@@ -19,6 +20,8 @@ const PREFETCH_CAP_DEFAULT = 64 * 1024 * 1024;              // 起始上限（�
 const PREFETCH_CAP_MAX = STREAM_CACHE_ENTRY_BUDGET_MAX - 32 * 1024 * 1024;
 const jobs = new Map();
 const loopbackAgent = new http.Agent({ keepAlive: true, maxSockets: 4 });
+
+const { handleNextEpisode } = episodes;
 
 function prefetchStopInternal(owner, task) {
   const job = jobs.get(owner);
@@ -244,6 +247,13 @@ function handlePrefetch(req, res, pathname, searchParams) {
   });
 }
 
-function cacheInfo() { return { ...cacheUsage(), jobs: jobs.size, streamBytes: runtime.streamBytes }; }
-function stopAll() { for (const owner of jobs.keys()) prefetchStopInternal(owner); }
-module.exports = { handlePrefetch, cacheInfo, stopAll };
+function cacheInfo() {
+  const base = cacheUsage(), extra = episodes.usage();
+  return { bytes: base.bytes + extra.bytes, count: base.count + extra.count,
+    jobs: jobs.size + Number(extra.active), streamBytes: runtime.streamBytes };
+}
+function stopAll() {
+  for (const owner of jobs.keys()) prefetchStopInternal(owner);
+  episodes.stopAll();
+}
+module.exports = { handlePrefetch, handleNextEpisode, cacheInfo, stopAll };

@@ -432,6 +432,7 @@ export function clearSearchHistory() { writeJSON(K.SEARCH_HISTORY, []); }
 // ---------- 应用设置 ----------
 const DEFAULT_SETTINGS = {
   autoNext: true,
+  preResolveNext: true,
   videoDecoder:'auto', mpvCacheMiB:0,
   cacheMode: 'balanced', baiduSeek: 'fast', dragPrefetch: true, autoNextMode: 'line', seekStep: 5,
   onlineChinese: true,

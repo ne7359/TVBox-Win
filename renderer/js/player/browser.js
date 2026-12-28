@@ -13,6 +13,7 @@ function verificationRequired(networkDetails) {
 // Browser-only recovery and audio monitoring never run on an mpv surface.
 export function openBrowser(video,{signal,url,ready,error,hls,monitor,canChangeLine,startPosition=0,live=false,diagnose,notice}) {
   let player=null;
+  let lastFragment = 0, fragmentBps = 0;
   let recovery=null;
   let stopAhead;
   let verification=false;
@@ -55,7 +56,14 @@ export function openBrowser(video,{signal,url,ready,error,hls,monitor,canChangeL
       }
     };
     instance.on(Hls.Events.MANIFEST_PARSED, markHealthy);
-    instance.on(Hls.Events.FRAG_LOADED, markHealthy);
+    instance.on(Hls.Events.FRAG_LOADED, (event, data) => {
+      markHealthy();
+      const frag = data?.frag;
+      if (frag?.type === 'main' && frag.duration > 0 && frag.stats?.loaded > 0) {
+        lastFragment = performance.now();
+        fragmentBps = frag.stats.loaded * 8 / frag.duration;
+      }
+    });
     instance.on(Hls.Events.ERROR,(_,event)=>{
       if (player!==instance || signal.aborted || verification || !event || !recovery) return;
       const status = Number(event.response?.code ?? event.networkDetails?.status) || 0;
@@ -112,6 +120,13 @@ export function openBrowser(video,{signal,url,ready,error,hls,monitor,canChangeL
   } else video.src=url;
   return {
     get hls(){return player;},
+    get transferStats(){
+      if (!player) return { idle: video.networkState === 1 };
+      if (!lastFragment || performance.now() - lastFragment > 8000) return;
+      const level = player.levels?.[player.currentLevel];
+      return { inputBps: Number(player.bandwidthEstimate) || 0,
+        mediaBps: Math.max(fragmentBps, level?.bitrate || level?.averageBitrate || 0) };
+    },
     get diagnostics(){
       if (!player || !recovery) return null;
       return { ...recovery.stats(), bandwidth:Number(player.bandwidthEstimate)||0 };

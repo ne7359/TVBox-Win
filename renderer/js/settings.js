@@ -167,6 +167,7 @@ $('#localSrcFile').addEventListener('change', async (e) => {
 
 const switches = {
   swAutoNext: 'autoNext',
+  swPreResolveNext: 'preResolveNext',
   swPausePrebuffer: 'pausePrebuffer'
 };
 const readFlags = () => store.readJSON('tvboxw_appflags', {});
@@ -217,7 +218,9 @@ for (const [id, key] of Object.entries(switches)) {
   const control = $('#' + id);
   control.addEventListener('click', () => {
     const value = !control.classList.contains('on');
-    if (store.saveSettings({ [key]: value })) control.classList.toggle('on', value);
+    if (!store.saveSettings({ [key]: value })) return;
+    control.classList.toggle('on', value);
+    if (key === 'preResolveNext') store.broadcast('pre-resolve-changed');
   });
 }
 $('#selPrebufferMin').addEventListener('change', (e) => {

@@ -132,8 +132,10 @@ function handleMedia(res, pathname, searchParams) {
   if (pathname === '/api/audio_pcm') return startPcm(res, target, searchParams);
   let headers = {};
   try { headers = JSON.parse(searchParams.get('headers') || '{}') || {}; } catch {}
-  const viaStream = streamURL(target, JSON.stringify(headers));
+  let viaStream = streamURL(target, JSON.stringify(headers));
   if (pathname === '/api/media_tracks') {
+    const warm = searchParams.get('warm');
+    if (warm) viaStream += '&warm=' + encodeURIComponent(warm) + (searchParams.get('hls') === 'playlist' ? '&hls=playlist' : '');
     return inspectMediaTracks(viaStream, headers).then(meta => json(res, 200, meta))
       .catch(err => json(res, 200, { success: false, audioTracks: [], subtitleTracks: [], error: err.message }));
   }

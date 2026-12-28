@@ -23,6 +23,10 @@ export function createTrackProbe({ state, currentUrl, request, apply, notify }) 
         meta = hit.meta;
       } else {
         const params = new URLSearchParams({ url, headers: JSON.stringify(curHeader || {}) });
+        if (state.warm) {
+          params.set('warm', state.warm);
+          if (state.hlsMode) params.set('hls', 'playlist');
+        }
         meta = await request('/api/media_tracks?' + params, null, 120000, controller.signal);
         if (!current()) return;
         if (meta?.error) throw Error(meta.error);

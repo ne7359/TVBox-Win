@@ -18,6 +18,8 @@ export function resolveEpisode(lines, h) {
 export function playbackFailure(kind, message) {
   const text = String(message || '');
   const notice = text.replace(/登陆/g, '登录').replace(/\s+/g, ' ');
+  // 直贴分享的 HTTP 错误会附带解析前缀，网盘搜索则直接返回业务提示。
+  if (/^(?:解析请求失败：)?夸克转存失败(?:（错误码 -?\d+）)?，/.test(notice)) return 'quark_save';
   if (/未登录|请(?:先|重新|再次).{0,24}登录|请登录|(?:需要|必须|要求)先?登录|登录后(?:才|即)?(?:可以?|能)?(?:观看|播放|查看|获取|访问|解锁)/.test(notice) ||
       /(?:还没有|未)配置.{0,20}(?:token|cookie)|(?:cookie|登录(?:状态|凭据)?).{0,10}(?:失效|过期)/i.test(notice) ||
       /\blogin[_ ]required\b|\bplease (?:sign|log) in\b|\bHTTP\s*401\b/i.test(notice)) return 'login';

@@ -237,15 +237,18 @@ function contSegHead(c, seg, pres) {
       (cm[3] !== '*' && (Number(cm[2]) >= Number(cm[3]) || (c.total && c.total !== Number(cm[3])))))) {
     return contSegFail(c, seg, 'range misalign');
   }
-  if (c.window || c.native?.total) {
+  if (c.window || c.native?.total || c.preparedVersion) {
     // 缓冲中的后段可能先到，只能用首段的响应头回复播放器。
-    const { etag, modified, total } = c.window || c.native;
+    const { etag, modified, total } = c.window || c.preparedVersion || c.native;
     if (!cm || Number(cm[3]) !== total || Number(cm[2]) > seg.end ||
         (etag && pres.headers.etag !== etag) || (modified && pres.headers['last-modified'] !== modified)) {
       return contSegFail(c, seg, 'range changed');
     }
   }
   if (cm && /^\d+$/.test(cm[3])) c.total = Number(cm[3]);
+  if (c.warm && !c.headSent && c.total && pres.headers['x-tvbox-cache']) {
+    c.preparedVersion = { total: c.total, etag: pres.headers.etag, modified: pres.headers['last-modified'] };
+  }
   if (c.native && c.total) {
     c.native.total=c.total;
     if (c.native.provider==='baidu' && pres.headers['x-tvbox-range-ms']!=null) {
@@ -340,6 +343,7 @@ function contSegFail(c, seg, why) {
     return;
   }
   if (c.passthrough) return contEnd(c, why);
+  if (c.warm && why === 'range changed') return contEnd(c, why);
   if (c.native) {
     if (why==='range changed' || why==='range misalign' || why==='no range support' ||
         (why!=='upstream 429' && /^upstream 4\d\d$/.test(why))) return contEnd(c,why);
@@ -384,13 +388,14 @@ function handleContinuousStream(req, res, targetUrl, headersStr, window = null, 
     return res.destroy();
   }
   const playback=window?.playback || native?.playback;
+  const warm = new URL(req.url, 'http://localhost').searchParams.get('warm');
   const c = {
-    res, native, hold,
+    res, native, hold, warm,
     window,
     ahead: window ? 2 : CONT_AHEAD,
     loopUrl: streamURL(targetUrl, headersStr) +
       (playback ? '&pipeline=1&playback=' + encodeURIComponent(playback) : '') +
-      (native ? '&native=1' : ''),
+      (native ? '&native=1' : '') + (warm ? '&stitch=1&warm=' + encodeURIComponent(warm) : ''),
     isRange: !!rm,
     cliStart,
     cliEnd: window ? window.end : (rm && rm[2] ? Number(rm[2]) : null),   // 闭区间终点（开式为 null）

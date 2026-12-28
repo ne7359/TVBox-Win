@@ -37,8 +37,10 @@ function handle(request) {
   if (url.pathname.startsWith('/_mpv/')) return require('./mpv').frames(url.pathname.slice(6));
   // A bounded first 206 is interpreted as the entire asset by Chromium on
   // custom schemes. Stitch the cached ranges for open-ended playback reads.
-  if (url.pathname === '/api/stream' && url.searchParams.has('playback') &&
-      !url.searchParams.has('audio_track') && /^bytes=\d+-$/.test(request.headers.get('range') || '')) {
+  const warmFile = url.searchParams.has('warm') && !url.searchParams.has('hls');
+  if (url.pathname === '/api/stream' && !url.searchParams.has('audio_track') &&
+      ((url.searchParams.has('playback') && /^bytes=\d+-$/.test(request.headers.get('range') || '')) ||
+       (warmFile && request.method === 'GET'))) {
     url.pathname = '/api/stream/continuous';
   }
   const headers = Object.fromEntries(request.headers);
