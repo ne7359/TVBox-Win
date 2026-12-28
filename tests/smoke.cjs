@@ -327,16 +327,25 @@ async function checkSkipSegments(base, profile, settingsWindow) {
   }
   try {
     assert(profile({ op: 'put', key, revision: settings.revision,
-      value: { ...settings.value, skipIntro: 18, skipOutro: 24, autoNext: true, nextDelay: 0 } }).ok);
+      value: { ...settings.value, skipIntro: 18, skipOutro: 24, autoNext: true, nextDelay: 0, preResolveNext: true } }).ok);
     await open();
     await until(win, afterIntro);
     assert(await run(win, 'btnSkip.offsetWidth>0 && !document.querySelector("#btnLocate")'));
-    // 距文件末尾 130 秒，实际距跳尾 106 秒。关闭开关不解析，重新开启无需重开播放器。
+    // 确定性前置状态（1.9.12 按 1.9.8 合并点重推导）：旧场景停在 50 秒、
+    // 缓冲边缘约 82 秒，落在预加载策略的网速/缓冲观察区——边缘涨不涨、
+    // 内核报不报空闲随平台而变，策略按设计可能一直「当前集优先」，
+    // Windows 上时好时坏。策略细判定由 preload-policy 单元测试覆盖；
+    // 冒烟只验端到端语义，故把当前集摆到「已完整缓冲」确定区：
+    // 定位 140 秒（跳尾点 156 秒之前）、0.25 倍速防等待期间撞跳尾，
+    // 等缓冲明确到文件末尾再继续。完整缓冲时策略立即放行，不看观察期。
     await run(settingsWindow, "document.querySelector('[data-tab=app]').click()");
     assert(await run(settingsWindow, "swPreResolveNext.classList.contains('on')"));
     await run(settingsWindow, 'swPreResolveNext.click()');
-    await run(win, 'video.currentTime=50');
-    await until(win, playing + ' && video.currentTime>50.6');
+    await run(win, 'video.playbackRate=0.25; video.currentTime=140');
+    await until(win, playing + ' && video.currentTime>140 && video.buffered.length && ' +
+      'video.buffered.end(video.buffered.length-1)>=178', 150);
+    // 关闭开关：跨过一个周期评估间隔仍不解析下一集。
+    await delay(2500);
     assert.deepEqual(nextEpisodeRequests, []);
     const beforeNext = events.length;
     await run(settingsWindow, 'swPreResolveNext.click()');
@@ -345,11 +354,9 @@ async function checkSkipSegments(base, profile, settingsWindow) {
     assert.equal(profile({ op: 'get', key }).value.preResolveNext, true,
       '重新开启预加载后设置未持久化');
     const warmed = ['resolve', 'bytes=0-2097151', 'bytes=2097152-2880043'];
-    // 预加载是异步的（解析 + 后续进度事件触发预读 + 网关分段读取），
-    // 隐藏窗口 timeupdate 稀疏时固定等到某个进度点会竞态。只等请求发出
-    // 还不够：第二段限速预读可能仍在填充，此时切集按设计会中止在途预读
-    // 并自行补读缺失部分（多出回源请求、preparedBytes 也未就绪）。等请求
-    // 序列发出且缓存段完整落盘（最长 15 秒），断言本身不变；失败带诊断。
+    // 等明确完成信号：解析+两段预读请求发出且缓存段完整落盘。
+    // 只等请求发出不够：第二段仍在填充时切集按设计中止在途预读并
+    // 自行补读（多出回源请求）。0.25 倍速下等待不会撞跳尾点。
     const { pushStreamCache } = local('gateway/stream-cache');
     const cacheComplete = () => {
       const entry = pushStreamCache.get('/spider/a/proxy/quark/skip2.wav');
@@ -378,7 +385,7 @@ async function checkSkipSegments(base, profile, settingsWindow) {
     assert(await run(win, "document.querySelector('.ep-chip.playing')?.textContent==='01' && !loadingBox.offsetWidth"));
     assert.equal(profile({ op: 'get', key: 'tvbox_play_history' }).value.find(row => row.vodId === work.vodId).epId, 'skip1');
     // 不派发模拟 ended 事件。真实定位到离结尾还有 12 秒，等待播放器跳尾并在下一集跳片头。
-    await run(win, 'video.currentTime=video.duration-12; video.play()');
+    await run(win, 'video.playbackRate=1; video.currentTime=video.duration-12; video.play()');
     await until(win, "document.querySelector('.ep-chip.playing')?.textContent==='02' && " + playing + ' && ' + afterIntro);
     assert.deepEqual(nextEpisodeRequests, warmed);
     const nextPlay = events.slice(beforeNext).find(e => e.event === 'play_ok' && e.epIndex === 1);

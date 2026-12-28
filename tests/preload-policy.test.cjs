@@ -209,3 +209,14 @@ test('低速打断后保留地址，稳定恢复只补试一次，旧请求返�
   const link=await links.resolve(line,line.eps[1],{signal:new AbortController().signal});
   assert(link.fromCache && !link.warm);
 });
+test('当前集已完整缓冲且在最后两分钟内时首次评估即放行（冒烟确定区）', async () => {
+  const { createPreloadPolicy } = await policy;
+  const plan = createPreloadPolicy(() => 0);
+  // 与冒烟场景同形：时长 180、跳尾 24、位置 140、缓冲到末尾、0.25 倍速，
+  // 无网速测量也立即 ready，不依赖观察期/timeupdate 密度。
+  const vid = { currentTime: 140, duration: 180, playbackRate: 0.25, readyState: 4,
+    paused: false, seeking: false, ended: false,
+    buffered: { length: 1, start: () => 140, end: () => 180 } };
+  const result = plan.assess(vid, 24, () => ({}));
+  assert(result.ready && result.complete && result.capBytes === 8 * 1048576);
+});
