@@ -9,7 +9,7 @@ concurrency:
 
 jobs:
   build-macos-arm64:
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 60      # 排队慢 + 编译打包耗时，放宽到 60 分钟
     steps:
       - name: Checkout
