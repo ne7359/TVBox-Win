@@ -4,7 +4,7 @@ const assert=require('node:assert/strict');
 const path=require('node:path'),fs=require('node:fs');
 const {createHash}=require('node:crypto');
 const { resolveSiteEngine }=require('../lib/ext-source-engine')._internal;
-const { pythonSpec, methodArgs, normalize }=require('../lib/sources/python');
+const { pythonSpec, localPythonSpec, readLocalPython, methodArgs, normalize }=require('../lib/sources/python');
 const { publicUrl, requestHeaders, allowedOrigins, download }=require('../lib/python/http.cjs');
 
 test('Python 入口先于同名 JS 旧语料，保留已有内置适配',()=>{
@@ -14,7 +14,10 @@ test('Python 入口先于同名 JS 旧语料，保留已有内置适配',()=>{
   assert.equal(resolveSiteEngine({...site,api:'https://rules.example/file.PY?v=1'},base).engine,'python');
   assert.equal(resolveSiteEngine({...site,api:'./js/demo.js'},base).engine,'drpy');
   assert.equal(resolveSiteEngine({...site,name:'世界 • 听书'},base).alias,'bookaishijie');
-  assert.equal(pythonSpec('./a.py','http://plain.example/sub/'),null);
+  assert.equal(pythonSpec('./py/国色天香🔞TG @demo.py','http://plain.example/sub/config.json'),new URL('./py/国色天香🔞TG @demo.py','http://plain.example/sub/').href);
+  assert.equal(pythonSpec('./a.py','http://localhost/sub/'),null);
+  assert.equal(pythonSpec('./a.py','http://plain.example:8080/sub/'),null);
+  assert.equal(resolveSiteEngine({type:3,name:'示例',api:'./py/demo.py'},'http://plain.example/sub/').engine,'python');
   assert.equal(pythonSpec('file:///local.py',base),null);
 });
 
@@ -54,4 +57,33 @@ test('备用站点只匹配同名可用的不同接口，保留原站和订阅�
   assert.equal(alternateSite(current,[{...alt,name:'长资源'},{...alt,_ok:false},{...alt,type:3}]),null);
   assert.equal(alternateSite(current,[alt]),alt);
   assert.equal(alternateSite(alt,[alt]),null);
+});
+
+test('本地 py 文件夹：只读配置目录内相对 .py，防穿越与符号链接逃逸',async()=>{
+  const os=require('node:os');
+  const root=fs.mkdtempSync(path.join(os.tmpdir(),'qtm-local-py-'));
+  try {
+    fs.mkdirSync(path.join(root,'py'));
+    const file=path.join(root,'py','国色天香🔞TG @demo.py');
+    fs.writeFileSync(file,'class Spider:\n    pass\n');
+    const spec=localPythonSpec('./py/国色天香🔞TG @demo.py',root);
+    assert.equal(spec.file,file);
+    assert.match((await readLocalPython(spec)).toString(),/class Spider/);
+    // 引擎判定：本地目录下相对 .py 可用，无目录仍不支持
+    const site={type:3,name:'示例',api:'./py/国色天香🔞TG @demo.py'};
+    assert.equal(resolveSiteEngine(site,'local://',root).engine,'python');
+    assert.equal(resolveSiteEngine(site,'local://').ok,false);
+    // 穿越/绝对/盘符/协议/非 .py 一律拒绝
+    for (const api of ['../evil.py','./py/../../evil.py','/etc/evil.py','C:\\evil.py',
+      '\\\\server\\share\\evil.py','https://x.example/a.py','file:///a.py','./py/a.txt','./py/%2e%2e/%2e%2e/evil.py'])
+      assert.equal(localPythonSpec(api,root),null,api);
+    assert.equal(localPythonSpec('./py/a.py','relative/dir'),null);
+    // 符号链接指向目录外：读取时拒绝
+    const outside=fs.mkdtempSync(path.join(os.tmpdir(),'qtm-outside-'));
+    try {
+      fs.writeFileSync(path.join(outside,'evil.py'),'class Spider:\n    pass\n');
+      fs.symlinkSync(path.join(outside,'evil.py'),path.join(root,'py','link.py'));
+      await assert.rejects(readLocalPython(localPythonSpec('./py/link.py',root)),/不在配置目录内/);
+    } finally { fs.rmSync(outside,{recursive:true,force:true}); }
+  } finally { fs.rmSync(root,{recursive:true,force:true}); }
 });

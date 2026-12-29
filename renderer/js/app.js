@@ -321,7 +321,7 @@ async function loadActiveSource(opts = {}) {
   // 缓存优先：首次打开或刚切换源时，先用缓存渲染站点列表（含离线兜底）
   // 缓存里的 _ok 锁标记是旧版引擎判定：引擎支持变化后旧缓存会让已能播的站
   // 继续显示锁。缓存带版本号，版本不符直接不用（等新配置加载完再渲染）。
-  const SRC_CACHE_VER = 5; // 1.9.1: Xb6v 映射改走语料，旧缓存标注失效
+  const SRC_CACHE_VER = 6; // 1.9.17: 本地 py 文件夹支持，旧缓存锁标记失效
   const cachedRaw = store.getSourceCache(url);
   const cached = cachedRaw && cachedRaw.ver === SRC_CACHE_VER ? cachedRaw : null;
   let showedCache = false;
@@ -349,7 +349,7 @@ async function loadActiveSource(opts = {}) {
       if (!localConfig) throw new Error('本地源内容已不存在，请在设置中心重新导入该文件');
       const resp = await fetch('/api/ext/config_local', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: url.slice(8), config: localConfig })
+        body: JSON.stringify({ name: url.slice(8), config: localConfig, localDir: store.getLocalDir(url) })
       });
       const data = await resp.json();
       if (data.error) throw new Error(data.error);

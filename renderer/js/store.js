@@ -16,6 +16,7 @@ const K = {
   APPEARANCE: 'tvboxw_appearance',
   SRC_CACHE: 'tvboxw_src_cache',         // url → {sites,lives,stats,warnings,updatedAt}
   LOCAL_CONFIGS: 'tvboxw_local_configs',  // local://<中文名>.json → 配置对象（本地文件导入）
+  LOCAL_DIRS: 'tvboxw_local_dirs',        // local://<中文名>.json → 配置文件所在目录（同目录 py/ 文件夹）
   SKIP: 'tvboxw_skip',  // 按影片记忆的片头/片尾秒数
   PARSES: 'tvboxw_parse_interfaces',
   SRC_CACHE: 'tvboxw_src_cache'          // url → {sites,lives,stats,warnings,updatedAt}
@@ -120,7 +121,7 @@ export function savePlayerView(value) { return writeJSON(K.VIEW, value); }
 export function exportProfile() {
   const data = {};
   for (const key of Object.values(K)) {
-    if (key === K.SRC_CACHE) continue;
+    if (key === K.SRC_CACHE || key === K.LOCAL_DIRS) continue; // 本地目录是本机路径，不进备份
     const value = snapshot(key, null).value;
     if (value != null) data[key] = value;
   }
@@ -197,14 +198,24 @@ export function addSource(name, url) {
   return result?.added ? result.list : null;
 }
 // 本地文件导入（中文名.json）：配置内容存本机，源地址记为 local://<文件名>
-export function saveLocalConfig(fileName, config) {
+export function saveLocalConfig(fileName, config, localDir) {
   const name = String(fileName || '本地源.json').trim() || '本地源.json';
   const url = 'local://' + name;
   const ok = change(K.LOCAL_CONFIGS, {}, map => ({ ...map, [url]: config }));
-  return ok ? url : null;
+  if (!ok) return null;
+  // 记录配置文件所在目录，相对 ./py/xxx.py 按此目录解析；拿不到路径时清掉旧记录
+  change(K.LOCAL_DIRS, {}, map => {
+    const m = { ...map };
+    if (localDir) m[url] = localDir; else delete m[url];
+    return m;
+  });
+  return url;
 }
 export function getLocalConfig(url) {
   return readJSON(K.LOCAL_CONFIGS, {})[url] || null;
+}
+export function getLocalDir(url) {
+  return readJSON(K.LOCAL_DIRS, {})[url] || '';
 }
 export function removeSource(url) {
   // 窗口中的下标可能已过期，删除时按地址定位。
@@ -216,7 +227,10 @@ export function removeSource(url) {
   const list = getSources();
   if (index >= 0) {
     deleteSourceCache(url);
-    if (url.startsWith('local://')) change(K.LOCAL_CONFIGS, {}, map => { const m = { ...map }; delete m[url]; return m; });
+    if (url.startsWith('local://')) {
+      change(K.LOCAL_CONFIGS, {}, map => { const m = { ...map }; delete m[url]; return m; });
+      change(K.LOCAL_DIRS, {}, map => { const m = { ...map }; delete m[url]; return m; });
+    }
     const active = getActiveSourceIdx();
     const next = Math.min(active - (index < active ? 1 : 0), list.length - 1);
     if (active !== next) setActiveSourceIdx(next);

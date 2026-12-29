@@ -154,7 +154,10 @@ $('#localSrcFile').addEventListener('change', async (e) => {
       throw new Error('文件不是 TVBox 配置（缺少 sites/lives）');
     }
     const existed = store.getSources().some(s => s.url === 'local://' + file.name);
-    const url = store.saveLocalConfig(file.name, config);
+    // 记录配置文件所在目录：同目录 py/ 文件夹里的相对 .py 站点靠它解析
+    const filePath = window.tvboxNative?.getPathForFile?.(file) || '';
+    const localDir = filePath.replace(/[\\/][^\\/]*$/, '');
+    const url = store.saveLocalConfig(file.name, config, localDir && localDir !== filePath ? localDir : '');
     if (!url) return;
     const added = existed ? null : store.addSource(file.name.replace(/\.json$/i, ''), url);
     store.broadcast('config-changed', {});

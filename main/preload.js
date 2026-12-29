@@ -2,7 +2,7 @@
  * TVBox Win — preload（contextIsolation 安全桥）
  * 仅暴露受控的最小能力集给渲染层。
  */
-const { contextBridge, ipcRenderer, sharedTexture } = require('electron');
+const { contextBridge, ipcRenderer, sharedTexture, webUtils } = require('electron');
 
 // Draw within the isolated preload world. Only timing notifications cross
 // contextBridge, never the texture, its handle, or a buffer of pixels.
@@ -58,6 +58,8 @@ contextBridge.exposeInMainWorld('tvboxNative', {
     };
   },
   profile: (request) => ipcRenderer.sendSync('app:profile', request),
+  // 本地导入时取所选文件路径，只用于记录配置所在目录（同目录 py/ 文件夹）
+  getPathForFile: (file) => { try { return webUtils.getPathForFile(file); } catch { return ''; } },
   importSources: (url) => ipcRenderer.invoke('app:import-sources', url),
   createPanSource: (draft) => ipcRenderer.invoke('app:create-pan-source', draft),
   importBackup: (kind, text) => ipcRenderer.invoke('app:import-backup', kind, text),
