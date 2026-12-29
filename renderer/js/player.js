@@ -1690,13 +1690,18 @@ document.addEventListener('fullscreenchange', () => {
 });
 
 // 单击 / 双击：控制条已隐藏时单击先唤出控制条与顶部条，不暂停；已显示时单击暂停/播放
+function isStageClick(e) {
+  // MPV 会同步替换按钮内的 SVG（播放/暂停、静音图标）。事件冒泡到舞台时原图标已脱离按钮，
+  // e.target.closest 查不到 #ctrls，会误判为舞台点击再切换一次（点了没反应）。按点击时的路径判断。
+  return !e.composedPath().some(node => node.matches?.('#ctrls, .ctx-menu, #playInfo, .center-box, #centerNote'));
+}
 stage.addEventListener('click', (e) => {
-  if (e.target.closest('#ctrls, .ctx-menu, #playInfo, .center-box, #centerNote')) return;
+  if (!isStageClick(e)) return;
   if ($('#ctrls').classList.contains('away')) { pokeUI(); return; }
   togglePlay();
 });
 stage.addEventListener('dblclick', (e) => {
-  if (e.target.closest('#ctrls, .ctx-menu, #playInfo, .center-box, #centerNote')) return;
+  if (!isStageClick(e)) return;
   toggleFullscreen();
 });
 
