@@ -16,6 +16,10 @@ for(let pos=0;pos<size;pos+=65536) video.fill(pos/65536,pos,pos+65536);
 
 test('libmpv 原画管道：并行读取、回退、缓存与版本检查',{timeout:90000},async t=>{
   const requests=[];
+  // 慢段闸门：reorder 场景的队首段等测试明确放行才返回，不靠固定毫秒数
+  // 与慢 runner 抢跑（80ms 窗口内发不满五段曾在 macOS CI 误报 3 !== 5）。
+  let releaseSlow;
+  const slowGate=new Promise(resolve=>{releaseSlow=resolve;});
   const engine=http.createServer(async(req,res)=>{
     const match=/^bytes=(\d+)-(\d+)$/.exec(req.headers.range);
     const first=Number(match[1]), last=Math.min(Number(match[2]),size-1);
@@ -31,7 +35,8 @@ test('libmpv 原画管道：并行读取、回退、缓存与版本检查',{time
       res.write(video.subarray(first,first+300000));
       return; // Simulate one stuck origin. The gateway must only re-open the suffix.
     }
-    if (first===4*MiB || route.endsWith('/alignment') && first===4*MiB+173) await delay(80);
+    if (route.endsWith('/reorder') && first===4*MiB) await slowGate;
+    else if (first===4*MiB || route.endsWith('/alignment') && first===4*MiB+173) await delay(80);
     const etag=route.endsWith('/changed') && first===6*MiB ? '"v2"' : '"v1"';
     item.sent=performance.now();
     res.writeHead(206,{'content-range':'bytes '+first+'-'+last+'/'+size,'content-length':last-first+1,etag});
@@ -56,7 +61,7 @@ test('libmpv 原画管道：并行读取、回退、缓存与版本检查',{time
     const url=tr.GATEWAY+'/api/stream'+(continuous?'/continuous':'')+'?playback=qa.1&url='+encodeURIComponent(tr.ENGINE+route);
     const headers={range:'bytes='+range,...metadata};
     if(native)headers['x-tvbox-native']='1';
-    const req=tr.get(url,{headers,signal:AbortSignal.timeout(route.endsWith('/stall') ? 14000 : 4500)});
+    const req=tr.get(url,{headers,signal:AbortSignal.timeout(route.endsWith('/stall') ? 14000 : route.endsWith('/reorder') ? 20000 : 4500)});
     const [res]=await once(req,'response');
     const body=[];
     for await(const chunk of res)body.push(chunk);
@@ -198,7 +203,35 @@ test('libmpv 原画管道：并行读取、回退、缓存与版本检查',{time
   await t.test('定位时后段先到可以继续补读，慢段没有返回前最多排五段', async()=>{
     const route='/spider/push/proxy/quark/reorder';
     await seed(route);
-    const res=await read(route,4*MiB+'-');
+    // 队首段被闸门扣住不返回：等明确状态——五段全部发出、后四段全部
+    // 返回——再断言排队数，而不是赌慢段在固定毫秒内不返回。等待有界，
+    // 超时带已发出段起点诊断；无论成败都放行闸门，避免拖住后续子测试。
+    const reading=read(route,4*MiB+'-');
+    reading.catch(()=>{});
+    const waitFor=async(predicate,label)=>{
+      const deadline=Date.now()+15000;
+      while(!predicate()) {
+        if(Date.now()>deadline) throw new Error(label+'超时，已发出段起点：'+calls(route).slice(1).map(x=>x.first/MiB).join(','));
+        await delay(5);
+      }
+    };
+    try {
+      await waitFor(()=>calls(route).length>=6,'五段发出'); // seed + 五段
+      await waitFor(()=>calls(route).slice(2,6).every(x=>x.sent),'后四段返回');
+      // 后段已全部返回、队首仍被扣住：若上限失效，补发会在此时发生。
+      // 等请求数稳定（连续多轮不变）再断言，不超五段。
+      let stable=0, seen=calls(route).length;
+      await waitFor(()=>{
+        const now=calls(route).length;
+        stable=now===seen ? stable+1 : 0;
+        seen=now;
+        return stable>=20;
+      },'请求数稳定');
+      assert.equal(calls(route).length,6,'慢段未返回前最多排五段');
+    } finally {
+      releaseSlow();
+    }
+    const res=await reading;
     const log=calls(route).slice(1);
     const early=log.filter(item=>item.at<log[0].sent);
     assert.equal(early.length,5);
