@@ -14,8 +14,7 @@ on:
           - macos-intel
   push:
     tags:
-      # - 'v*'
-      - 'v1.9.15'
+      - 'v*'
 
 permissions:
   contents: write   # 打 v* 标签时发布 Release（自动更新源），普通构建不发布
