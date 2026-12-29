@@ -12,12 +12,12 @@ on:
           - windows
           - macos-arm64
           - macos-intel
-#  push:
-#    tags:
-#      - 'v*'
+  push:
+    tags:
+      - 'v*'
 
-#permissions:
-#  contents: write   # 打 v* 标签时发布 Release（自动更新源），普通构建不发布
+permissions:
+  contents: write   # 打 v* 标签时发布 Release（自动更新源），普通构建不发布
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -41,7 +41,20 @@ jobs:
         run: npm ci
 
       - name: Run tests
-        run: npm test
+        shell: bash
+        run: |
+          set -o pipefail
+          npm test 2>&1 | tee test-log.txt
+
+      # 测试失败时把完整 log 传到 Artifacts，方便直接下载查看，不提交回仓库
+      - name: Upload bug log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bug-log-windows-${{ github.run_number }}
+          path: test-log.txt
+          if-no-files-found: ignore
+          retention-days: 14
 
       # libmpv 原生宿主（TVBoxPlayer.exe + libmpv-2.dll）须在打包前构建，
       # 普通构建直接调 electron-builder 不会触发 predist 钩子
@@ -80,7 +93,7 @@ jobs:
     if: github.event_name != 'workflow_dispatch' || inputs.platform == 'all' || inputs.platform == 'macos-arm64'
     # macOS Apple Silicon（M 系列）构建；macos-14 运行器本身是 arm64
     # runs-on: macos-latest  # Apple Silicon (arm64); macos-14 label retired
-    runs-on: macos-15-intel
+    runs-on: macos-15
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -95,7 +108,20 @@ jobs:
         run: npm ci
 
       - name: Run tests
-        run: npm test
+        shell: bash
+        run: |
+          set -o pipefail
+          npm test 2>&1 | tee test-log.txt
+
+      # 测试失败时把完整 log 传到 Artifacts，方便直接下载查看，不提交回仓库
+      - name: Upload bug log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bug-log-macos-arm64-${{ github.run_number }}
+          path: test-log.txt
+          if-no-files-found: ignore
+          retention-days: 14
 
       - name: Download IINA libmpv dylibs (arm64)
         run: node scripts/download-iina-dylibs.cjs arm64
@@ -151,7 +177,20 @@ jobs:
         run: npm ci
 
       - name: Run tests
-        run: npm test
+        shell: bash
+        run: |
+          set -o pipefail
+          npm test 2>&1 | tee test-log.txt
+
+      # 测试失败时把完整 log 传到 Artifacts，方便直接下载查看，不提交回仓库
+      - name: Upload bug log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bug-log-macos-intel-${{ github.run_number }}
+          path: test-log.txt
+          if-no-files-found: ignore
+          retention-days: 14
 
       - name: Download IINA libmpv dylibs (x86_64)
         run: node scripts/download-iina-dylibs.cjs x86_64
