@@ -331,19 +331,31 @@ async function checkSkipSegments(base, profile, settingsWindow) {
     await open();
     await until(win, afterIntro);
     assert(await run(win, 'btnSkip.offsetWidth>0 && !document.querySelector("#btnLocate")'));
-    // 确定性前置状态（1.9.12 按 1.9.8 合并点重推导）：旧场景停在 50 秒、
-    // 缓冲边缘约 82 秒，落在预加载策略的网速/缓冲观察区——边缘涨不涨、
-    // 内核报不报空闲随平台而变，策略按设计可能一直「当前集优先」，
-    // Windows 上时好时坏。策略细判定由 preload-policy 单元测试覆盖；
-    // 冒烟只验端到端语义，故把当前集摆到「已完整缓冲」确定区：
-    // 定位 140 秒（跳尾点 156 秒之前）、0.25 倍速防等待期间撞跳尾，
-    // 等缓冲明确到文件末尾再继续。完整缓冲时策略立即放行，不看观察期。
+    // 确定性前置状态（1.9.12 按 1.9.8 合并点重推导，1.9.14 放宽等待阈值）：
+    // 旧场景停在 50 秒、缓冲边缘约 82 秒，落在预加载策略的网速/缓冲观察区，
+    // Windows 上时好时坏。策略细判定由 preload-policy 单元测试覆盖；冒烟只验
+    // 端到端语义，故把当前集摆到「已完整缓冲」确定区。完整缓冲的判定是
+    // edge >= end-1，其中 end = 时长180 - 跳尾24 = 156，即含当前播放位置的
+    // 缓冲段到 155 秒就已放行；旧版等缓冲到 178 秒（接近文件末尾）是不必要的
+    // 苛刻条件，Windows 上 Chromium 缓冲到末尾太慢而超时。定位 144 秒
+    // （跳尾点 156 秒之前、剩余观看时间不进早期区）、0.25 倍速防等待期间
+    // 撞跳尾，等含当前位置的缓冲段到 155 秒再继续。
     await run(settingsWindow, "document.querySelector('[data-tab=app]').click()");
     assert(await run(settingsWindow, "swPreResolveNext.classList.contains('on')"));
     await run(settingsWindow, 'swPreResolveNext.click()');
-    await run(win, 'video.playbackRate=0.25; video.currentTime=140');
-    await until(win, playing + ' && video.currentTime>140 && video.buffered.length && ' +
-      'video.buffered.end(video.buffered.length-1)>=178', 150);
+    await run(win, 'video.playbackRate=0.25; video.currentTime=144');
+    const bufferedReady = playing + ' && video.currentTime>144 && ' +
+      '[...Array(video.buffered.length)].some((_,i)=>video.buffered.start(i)<=video.currentTime+0.05 && ' +
+      'video.buffered.end(i)>=155)';
+    let ready = false;
+    for (let i = 0; i < 300 && !ready; i++) { ready = await run(win, bufferedReady); if (!ready) await delay(100); }
+    if (!ready) {
+      const diag = await run(win, `JSON.stringify({t:video.currentTime,dur:video.duration,
+        paused:video.paused,seeking:video.seeking,ready:video.readyState,net:video.networkState,
+        rate:video.playbackRate,buffered:[...Array(video.buffered.length)].map((_,i)=>
+        [video.buffered.start(i),video.buffered.end(i)])})`);
+      assert.fail('等待完整缓冲确定区超时（需含当前位置的缓冲段到 155 秒），现场：' + diag);
+    }
     // 关闭开关：跨过一个周期评估间隔仍不解析下一集。
     await delay(2500);
     assert.deepEqual(nextEpisodeRequests, []);
