@@ -87,3 +87,47 @@ test('本地 py 文件夹：只读配置目录内相对 .py，防穿越与符号
     } finally { fs.rmSync(outside,{recursive:true,force:true}); }
   } finally { fs.rmSync(root,{recursive:true,force:true}); }
 });
+
+test('Python 垫片兼容 Session/未继承基类/homeVideoContent，AttributeError 带属性名与行号',async()=>{
+  const {loadPyodide}=await import('pyodide');
+  const py=await loadPyodide();
+  py.registerJsModule('tvbox_http',{send(payload){
+    const r=JSON.parse(payload);
+    return JSON.stringify({status:200,url:r.url,headers:{'Content-Type':'application/json'},
+      body:Buffer.from(JSON.stringify({echo:r.method})).toString('base64')});
+  }});
+  py.runPython(fs.readFileSync(path.join(__dirname,'../lib/python/spider.py'),'utf8'));
+  const run=py.globals.get('_tvbox_call');
+  const call=(source,method,args)=>{
+    assert.equal(run(JSON.stringify({source,extend:''})),'{}');
+    return JSON.parse(run(JSON.stringify({method,args})));
+  };
+  // requests.Session 是本地 py 包最常见写法，旧垫片缺失会报 AttributeError
+  const session=call(
+    "from base.spider import Spider\nimport requests\nfrom requests.exceptions import RequestException\n"+
+    "class Spider(Spider):\n    def homeContent(self, filter):\n"+
+    "        s=requests.Session(); s.headers.update({'User-Agent':'x'})\n"+
+    "        return {'list':[{'vod_id':'1','vod_name':s.get('https://example.com/').json()['echo']}]}\n",
+    'homeContent',[true]);
+  assert.equal(session.list[0].vod_name,'GET');
+  // 未继承基类、init/homeContent 少写参数也能跑，self.fetch 自动补上
+  const standalone=call(
+    "class Spider:\n    def init(self): pass\n    def homeContent(self):\n"+
+    "        return {'list':[{'vod_id':'1','vod_name':self.fetch('https://example.com/').json()['echo']}]}\n",
+    'homeContent',[true]);
+  assert.equal(standalone.list[0].vod_name,'GET');
+  // homeContent 只给分类时合并 homeVideoContent 列表
+  const homeVideo=call(
+    "from base.spider import Spider\nclass Spider(Spider):\n"+
+    "    def homeContent(self, filter): return {'class':[{'type_id':'1','type_name':'a'}]}\n"+
+    "    def homeVideoContent(self): return {'list':[{'vod_id':'9','vod_name':'hv'}]}\n",
+    'homeContent',[true]);
+  assert.equal(homeVideo.list[0].vod_name,'hv');
+  // 缺失属性报错带属性名与规则行号
+  const missing=call(
+    "from base.spider import Spider\nclass Spider(Spider):\n"+
+    "    def homeContent(self, filter):\n        return self.nope()\n",
+    'homeContent',[true]);
+  assert.match(missing.error,/AttributeError：缺少属性 nope，规则第 4 行/);
+  run.destroy();
+});

@@ -1,5 +1,10 @@
 # 更新日志
 
+## v1.9.18（QTM影视，2026-12-29）
+
+- **Python 蜘蛛兼容垫片补齐**。本地 py 站点报「Python 规则执行失败（AttributeError）」多因沙箱 API 面太窄：`requests` 垫片只有 get/post，规则用 `requests.Session()`、`requests.head`、`requests.exceptions` 等常见写法就缺属性；基类也只有 fetch/post/init。现补齐 Session（默认请求头/cookies 保存、get/post/head 等）、requests 异常层级与 utils/urllib3 桩、响应对象常用属性（cookies/apparent_encoding/iter_content 等），基类补 getName/isVideoFormat/manualVideoCheck/homeVideoContent/liveContent/localProxy/getProxyUrl/regStr 等缺省方法，未继承基类的规则自动补上 self.fetch/post，方法参数个数按规则实际定义裁剪，homeContent 无列表时自动合并 homeVideoContent。沙箱边界不变：请求仍只走桥接层，公网域名白名单、GET/POST、请求头过滤照旧。
+- **Python 报错带定位信息**。AttributeError 现在报出缺失属性名和规则行号（如「缺少属性 Session，规则第 12 行」），不再只有一个类型名。
+
 ## v1.9.17（QTM影视，2026-12-29）
 
 - **本地 py 文件夹支持**。配置 JSON 与 `py/` 文件夹放在本地电脑同一目录，导入本地文件后，type 3、api 为 `./py/xxx.py`（含中文、emoji、空格、@ 文件名）的站点可直接运行，不必再放服务器。导入时只记录配置文件所在目录，删除源时一并清理，目录不进备份导出。安全限制：只读配置目录内的相对 `.py`，`../` 逃出目录、绝对路径、符号链接指向目录外一律拒绝，脚本仍在隔离 Pyodide 沙箱运行。旧本地源需重新导入一次以记录目录。
