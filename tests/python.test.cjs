@@ -131,3 +131,57 @@ test('Python 垫片兼容 Session/未继承基类/homeVideoContent，AttributeEr
   assert.match(missing.error,/AttributeError：缺少属性 nope，规则第 4 行/);
   run.destroy();
 });
+
+test('Python 垫片补齐 urllib3 子模块与 bs4 常用查找',async()=>{
+  const {loadPyodide}=await import('pyodide');
+  const py=await loadPyodide();
+  py.registerJsModule('tvbox_http',{send(payload){
+    const r=JSON.parse(payload);
+    return JSON.stringify({status:200,url:r.url,headers:{},
+      body:Buffer.from('hello').toString('base64')});
+  }});
+  py.runPython(fs.readFileSync(path.join(__dirname,'../lib/python/spider.py'),'utf8'));
+  const run=py.globals.get('_tvbox_call');
+  const call=(source,method,args)=>{
+    assert.equal(run(JSON.stringify({source,extend:''})),'{}');
+    return JSON.parse(run(JSON.stringify({method,args})));
+  };
+  // urllib3 常见导入形态：子模块、requests.packages 别名、pyopenssl 注入、PoolManager
+  const urllib=call(
+    "import urllib3\nfrom urllib3.util import Retry\nfrom urllib3.util.retry import Retry as R2\n"+
+    "from urllib3.exceptions import InsecureRequestWarning\n"+
+    "from requests.packages.urllib3.exceptions import InsecureRequestWarning as W2\n"+
+    "import urllib3.contrib.pyopenssl\nurllib3.contrib.pyopenssl.inject_into_urllib3()\n"+
+    "urllib3.disable_warnings(InsecureRequestWarning)\n"+
+    "class Spider:\n    def homeContent(self, filter):\n"+
+    "        pool=urllib3.PoolManager(retries=Retry(total=3))\n"+
+    "        resp=pool.request('GET','https://example.com/')\n"+
+    "        return {'list':[{'vod_id':'1','vod_name':resp.data.decode(),'vod_remarks':str(resp.status)}]}\n",
+    'homeContent',[true]);
+  assert.equal(urllib.list[0].vod_name,'hello');
+  assert.equal(urllib.list[0].vod_remarks,'200');
+  // bs4 常用子集：lxml 解析器名、find/find_all/select/select_one、text/attrs/get
+  const bs4=call(
+    "from bs4 import BeautifulSoup\n"+
+    "html=\"<ul class='list'><li class='item on'><a href='/v/1' title='一'>第一集</a><span>HD</span></li>"+
+    "<li class='item'><a href='/v/2'>第二集</a></li></ul><div class='info'><img src='/p.jpg'></div>\"\n"+
+    "class Spider:\n    def homeContent(self, filter):\n"+
+    "        soup=BeautifulSoup(html,'lxml')\n"+
+    "        items=soup.select('ul.list > li.item')\n"+
+    "        a=soup.find('a', href='/v/1')\n"+
+    "        return {'list':[{'vod_id':a['href'],'vod_name':a.text,\n"+
+    "          'vod_remarks':items[0].find('span').get_text(),\n"+
+    "          'vod_pic':soup.select_one('div.info img').get('src'),\n"+
+    "          'vod_year':str(len(items)),'vod_area':soup.find_all('li', class_='on')[0].a['title'],\n"+
+    "          'vod_lang':soup.select('li:nth-of-type(2) a')[0].text}]}\n",
+    'homeContent',[true]);
+  assert.deepEqual(bs4.list[0],{vod_id:'/v/1',vod_name:'第一集',vod_remarks:'HD',
+    vod_pic:'/p.jpg',vod_year:'2',vod_area:'一',vod_lang:'第二集'});
+  // 不支持的 CSS 选择器明确报错并带规则行号
+  const unsupported=call(
+    "from bs4 import BeautifulSoup\nclass Spider:\n    def homeContent(self, filter):\n"+
+    "        return BeautifulSoup('<p>x</p>','html.parser').select('p:hover')\n",
+    'homeContent',[true]);
+  assert.match(unsupported.error,/NotImplementedError：不支持的 CSS 选择器 :hover，规则第 4 行/);
+  run.destroy();
+});

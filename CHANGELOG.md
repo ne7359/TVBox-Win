@@ -1,5 +1,9 @@
 # 更新日志
 
+## v1.9.19（QTM影视，2026-12-30）
+
+- **Python 沙箱补齐 urllib3 与 bs4 依赖垫片**。本地 py 站点报「缺少依赖 urllib3/bs4」不用逐个重写脚本，QTM 一次补齐：urllib3 桩补全子模块（`urllib3.util.Retry`、`urllib3.exceptions`、`requests.packages.urllib3.*` 别名、`urllib3.contrib.pyopenssl.inject_into_urllib3()`、`disable_warnings`）与 PoolManager/ProxyManager 常用面，请求仍走受限桥接层；bs4 垫片基于标准库 html.parser 实现 BeautifulSoup 常用子集（find/find_all/select/select_one、`.text`/`.get_text()`/`.attrs`/`.get()`、标签名与属性查找、class_/id/href 等条件、常见 CSS 选择器含后代/子代/相邻/属性/nth-of-type 等，`html.parser`/`lxml`/`html5lib` 解析器名兼容），不支持的 CSS 选择器明确报错并带规则行号。沙箱边界不变，不引入真实网络或文件访问。
+
 ## v1.9.18（QTM影视，2026-12-29）
 
 - **Python 蜘蛛兼容垫片补齐**。本地 py 站点报「Python 规则执行失败（AttributeError）」多因沙箱 API 面太窄：`requests` 垫片只有 get/post，规则用 `requests.Session()`、`requests.head`、`requests.exceptions` 等常见写法就缺属性；基类也只有 fetch/post/init。现补齐 Session（默认请求头/cookies 保存、get/post/head 等）、requests 异常层级与 utils/urllib3 桩、响应对象常用属性（cookies/apparent_encoding/iter_content 等），基类补 getName/isVideoFormat/manualVideoCheck/homeVideoContent/liveContent/localProxy/getProxyUrl/regStr 等缺省方法，未继承基类的规则自动补上 self.fetch/post，方法参数个数按规则实际定义裁剪，homeContent 无列表时自动合并 homeVideoContent。沙箱边界不变：请求仍只走桥接层，公网域名白名单、GET/POST、请求头过滤照旧。
