@@ -1,5 +1,9 @@
 # 更新日志
 
+## v1.9.20（QTM影视，2026-12-30）
+
+- **native-seek 测试时序断言全文件确定性改造**。macOS Intel CI 子测试「取消不继续填充，限流时停止预测且不做额外重试」固定等 15 毫秒就取消，慢 runner 上段还没发出，断言 `1 !== 2` 误报。这是该文件第三个时序敏感断言，这次整文件审计：队首段一律改由闸门扣住、等后续段明确发出再放行（并行/串行/限流/版本拼接/对齐/预取上限等场景不再赌 80 毫秒窗口），取消与拖动扩窗改等明确状态与请求数稳定，停摆补读的时间窗只保留下限语义并放宽上限，单次读取与整文件超时按慢 runner 放宽。语义断言全部保留，逻辑代码未改。
+
 ## v1.9.19（QTM影视，2026-12-30）
 
 - **Python 沙箱补齐 urllib3 与 bs4 依赖垫片**。本地 py 站点报「缺少依赖 urllib3/bs4」不用逐个重写脚本，QTM 一次补齐：urllib3 桩补全子模块（`urllib3.util.Retry`、`urllib3.exceptions`、`requests.packages.urllib3.*` 别名、`urllib3.contrib.pyopenssl.inject_into_urllib3()`、`disable_warnings`）与 PoolManager/ProxyManager 常用面，请求仍走受限桥接层；bs4 垫片基于标准库 html.parser 实现 BeautifulSoup 常用子集（find/find_all/select/select_one、`.text`/`.get_text()`/`.attrs`/`.get()`、标签名与属性查找、class_/id/href 等条件、常见 CSS 选择器含后代/子代/相邻/属性/nth-of-type 等，`html.parser`/`lxml`/`html5lib` 解析器名兼容），不支持的 CSS 选择器明确报错并带规则行号。沙箱边界不变，不引入真实网络或文件访问。
