@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head><meta charset="UTF-8"><title>播放自检</title></head>
+<body style="background:#141210;color:#ece7dc;font:13px/1.7 monospace;padding:20px">
+<h3>夸克原画流播放自检（应用网关 8990 直测）</h3>
+<div id="log" style="white-space:pre-wrap"></div>
+<script type="module">
+const log = (s) => { document.getElementById('log').textContent += s + '\n'; window.__videoTestResult = document.getElementById('log').textContent; };
+window.__videoTestEvents = [];
+const apiP = (path, payload) => fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) }).then(r => r.json());
+(async () => {
+  try {
+    const d = await apiP('/api/spider/push/detail', { id: 'https://pan.quark.cn/s/ec9eade80a91' });
+    const dl = (d.list || [{}])[0];
+    const eps = (dl.vod_play_url || '').split('#');
+    const flags = (dl.vod_play_from || '').split('$$$');
+    const p = await apiP('/api/spider/push/play', { flag: flags[0], id: eps[0].split('$')[1] });
+    if (!p.url) { log('play 解析失败: ' + JSON.stringify(p).slice(0, 200)); return; }
+    const streamUrl = '/api/stream?url=' + encodeURIComponent(p.url) + '&headers=' + encodeURIComponent('{}');
+    log('视频源已就绪，开始加载…');
+    const v = document.createElement('video');
+    window.__testVideo = v;
+    v.preload = 'auto';
+    const t0 = performance.now();
+    const events = window.__videoTestEvents;
+    const rec = (ev) => () => { events.push(ev + '@' + Math.round((performance.now() - t0) / 1000) + 's'); log('事件: ' + events[events.length - 1]); };
+    ['loadstart', 'loadedmetadata', 'loadeddata', 'canplay', 'canplaythrough', 'play', 'playing', 'error', 'stalled', 'waiting', 'suspend', 'abort', 'emptied'].forEach(ev => v.addEventListener(ev, rec(ev)));
+    v.addEventListener('error', () => log('错误: code=' + (v.error && v.error.code) + ' msg=' + (v.error && v.error.message)));
+    v.addEventListener('canplay', () => log('★ CANPLAY: ' + v.videoWidth + 'x' + v.videoHeight + ' 时长=' + Math.round(v.duration) + 's'));
+    const done = (ok) => log(ok ? '===== 结论：可以播放 =====' : '===== 结论：失败 =====');
+    const fin = (ok) => { done(ok); };
+    v.addEventListener('error', () => setTimeout(() => fin(false), 300));
+    v.addEventListener('canplay', () => setTimeout(() => fin(true), 300));
+    setTimeout(() => { if (v.readyState === 0) { log('90s 超时：readyState=0 网络态=' + v.networkState); fin(false); } }, 90000);
+    v.src = streamUrl;
+    v.load();
+    v.play().catch((e) => log('play() promise reject: ' + e.message));
+  } catch (e) {
+    log('异常: ' + (e && e.message));
+  }
+})();
+</script>
+</body>
+</html>
