@@ -26,15 +26,15 @@ test('TUN DNS 保留系统、已配置代理和非隧道网卡，遵守 NO_PROXY
   let now = 0;
   const p = new NetworkPaths({inspect:()=>state,now:()=>now});
   const kinds = host => p.plan(host).map(r=>r.kind);
-  assert.deepEqual(kinds('media.example'),['system','proxy','interface','interface']);
+  assert.deepEqual(kinds('media.example'),['interface','interface','proxy','virtual','system']);
   assert.equal(p.tunnel,true);
-  assert.deepEqual(kinds('direct.example'),['system','interface','interface']);
-  assert.deepEqual(p.plan('direct.example')[1].servers,[]);
+  assert.deepEqual(kinds('direct.example'),['interface','interface','virtual','system']);
+  assert.deepEqual(p.plan('direct.example')[0].servers,[]);
   assert.deepEqual(kinds('198.18.0.3'),['system']);
-  assert.deepEqual(kinds('203.0.113.1'),['system','proxy','interface','interface']);
+  assert.deepEqual(kinds('203.0.113.1'),['interface','interface','proxy','virtual','system']);
   state.interfaces.pop();
   now += 3100;
-  assert.deepEqual(kinds('media.example'),['system','proxy','interface','interface']);
+  assert.deepEqual(kinds('media.example'),['interface','interface','proxy','system']);
   assert.equal(p.tunnel,false);
 });
 
@@ -47,7 +47,7 @@ test('按实际前缀识别跨 /24 的自定义 DNS 和 IPv6，排除普通 LAN 
     const nic = {address,cidr,family:address.includes(':')?6:4,pointToPoint:true};
     const state = {interfaces:[...snapshot().interfaces,nic],servers:[server]};
     const plan = ()=>new NetworkPaths({inspect:()=>state}).plan('tv.example');
-    assert.equal(plan().length,expected ? 3 : 4);
+    assert.equal(plan().length,4);
     nic.pointToPoint=false;
     assert.equal(plan().length,4);
   }
@@ -65,15 +65,15 @@ test('虚拟网卡需赢得默认路由或同时接管两条半网路由',async(
   let now = 100;
   const p = new NetworkPaths({inspect:()=>state,now:()=>now,readRoutes:async()=>tunnelAddresses(routes)});
   const plan = ()=>p.plan('tv.example').map(r=>r.id);
-  assert.deepEqual(plan(),['system',a,b]);
+  assert.deepEqual(plan(),[a,b,'system']);
   await p.pendingRoutes;
-  assert.deepEqual(plan(),['system',a]);
+  assert.deepEqual(plan(),[a,b,'system']); // b 识别为虚拟网卡后排在物理 a 之后
   assert.equal(p.tunnel,true);
   routes.pop();
   now += 61000;
   plan();
   await p.pendingRoutes;
-  assert.deepEqual(plan(),['system',a,b]);
+  assert.deepEqual(plan(),[a,b,'system']);
   now += 61000;
   routes.push(vpn);
   vpn.cost=1;
@@ -82,7 +82,7 @@ test('虚拟网卡需赢得默认路由或同时接管两条半网路由',async(
   now += 3100;
   plan();
   await p.pendingRoutes;
-  assert.deepEqual(plan(),['system',a,b]);
+  assert.deepEqual(plan(),[a,b,'system']);
 });
 
 test('按实时网卡、DNS、代理变化重建候选，去重并隔离本地地址', () => {
@@ -92,24 +92,24 @@ test('按实时网卡、DNS、代理变化重建候选，去重并隔离本地�
   const p = new NetworkPaths({ now:()=>now, inspect:()=>data });
   const host = 'new.example';
   const paths = p.plan(host);
-  assert.deepEqual(paths.map(r=>r.id),['system',a,b,'2001:db8::1']);
+  assert.deepEqual(paths.map(r=>r.id),[a,b,'2001:db8::1','198.18.1.1','system']);
   for (const local of ['127.0.0.1','localhost','[::1]','[::ffff:127.0.0.1]','192.168.1.1','10.0.0.1','router.local']) {
     assert.equal(external(local),false);
     assert.equal(p.plan(local).length,1);
   }
-  assert.deepEqual(p.plan('203.0.113.2').map(r=>r.id),['system',a,b]);
-  p.accept(host,paths[2],'@group');
+  assert.deepEqual(p.plan('203.0.113.2').map(r=>r.id),[a,b,'198.18.1.1','system']);
+  p.accept(host,paths[1],'@group');
   assert.equal(p.plan(host)[0].id,b);
   assert.equal(p.plan('different.example','@group')[0].id,b);
-  assert.equal(p.plan('different.example')[0].id,'system');
+  assert.equal(p.plan('different.example')[0].id,a);
   p.reject('broken.example',paths[0],null,true);
-  assert.deepEqual(p.plan('broken.example').map(r=>r.id),[a,b,'2001:db8::1','system']);
+  assert.deepEqual(p.plan('broken.example').map(r=>r.id),[b,'2001:db8::1','198.18.1.1','system',a]);
   now += 300001;
-  assert.equal(p.plan(host)[0].id,'system');
+  assert.equal(p.plan(host)[0].id,a);
   p.accept(host,paths[1]);
   now += 3100;
   data.servers = ['192.0.2.53'];
-  assert.equal(p.plan(host)[0].id,'system');
+  assert.equal(p.plan(host)[0].id,a);
   data.interfaces = [];
   now += 3100;
   assert.deepEqual(p.plan(host).map(r=>r.id),['system']);
@@ -140,9 +140,9 @@ test('使用已配置的 HTTP 代理建立隧道，遵守 NO_PROXY 和禁用设�
   process.env.NO_PROXY = 'skip.example';
   p.nextCheck = 0;
   const paths = p.plan('test.example');
-  assert.deepEqual(paths.map(r=>r.kind),['system','proxy','interface','interface']);
+  assert.deepEqual(paths.map(r=>r.kind),['interface','interface','proxy','system']);
   assert.equal(p.plan('media.skip.example').length,3);
-  const req = http.get('http://test.example/video',p.options(paths[1],false));
+  const req = http.get('http://test.example/video',p.options(paths[2],false));
   const [response] = await once(req,'response');
   response.resume();
   await once(response,'end');
@@ -158,7 +158,7 @@ test('绑定网卡保留原域名，合并并发 DNS，失败后重新解析', a
     calls++;
     return [{address:'203.0.113.2',ttl:50}];
   }});
-  const route = p.plan('media.example')[1];
+  const route = p.plan('media.example')[0];
   const opts = p.options(route,true);
   assert.equal(opts.localAddress,a);
   const lookup = () => new Promise((resolve,reject)=>opts.lookup('media.example',{},(err,ip)=>err?reject(err):resolve(ip)));
@@ -182,7 +182,6 @@ async function fixture(t, serve) {
   const request = transport.request;
   t.mock.method(network,'inspect',()=>{
     const state = snapshot();
-    state.interfaces[0].pointToPoint = true;
     state.servers = ['9.9.9.9'];
     return state;
   });
@@ -227,7 +226,7 @@ test('悦悦秒播的内部清单按 HLS 重写，网关携带播放请求头跟
   const media = await fetch(base+part);
   assert.equal(media.status,200);
   assert.equal(await media.text(),'segment bytes');
-  assert.deepEqual(calls,[['cdn.example','/video/0.ts','system']]);
+  assert.deepEqual(calls,[['cdn.example','/video/0.ts',a]]);
   assert.deepEqual(seen,[playlist,segment,cdn].map(path=>[path,headers['User-Agent'],headers.Badci]));
 });
 
@@ -247,18 +246,17 @@ test('只有内置悦悦清单能转发验证标记，其他 403 不冒充站点
   }
 });
 
-test('未见过的域名从 403 和无效清单恢复，子清单、密钥和跨域分片复用并切换路径', {timeout:5000}, async t=>{
+test('无效清单换路恢复、HTTP 403 不换路，子清单、密钥和跨域分片复用路径', {timeout:5000}, async t=>{
   const { calls,get } = await fixture(t,(req,res)=>{
     const via = req.headers.via;
     if (req.url==='/master.m3u8') {
-      if (via==='system') return res.writeHead(403).end('<html>blocked</html>');
       if (via===a) return res.end('<html>not a playlist</html>');
       return res.end('#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=500\nvariant\n');
     }
+    if (req.url==='/blocked.m3u8') return res.writeHead(403).end('<html>blocked</html>');
     if (req.url==='/variant') return res.end('#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI="https://keys.example/key"\n#EXTINF:1,\nhttps://cdn.example/video.ts');
     if (req.url==='/key') return res.end('test-key');
     if (via===b) return res.socket.destroy();
-    if (via==='system') return res.writeHead(503).end();
     res.end('working segment');
   });
   assert.equal(needsGateway('media.example'),true);
@@ -268,9 +266,14 @@ test('未见过的域名从 403 和无效清单恢复，子清单、密钥和跨
   assert.equal(await (await fetch(base+key)).text(),'test-key');
   const part = variant.split('\n')[3];
   for (let i=0;i<2;i++) assert.equal(await (await fetch(base+part)).text(),'working segment');
-  assert.deepEqual(calls.map(c=>c[2]),['system',a,b,b,b,b,'system',a,a]);
-  assert.equal(calls[4][0],'keys.example');
-  assert.equal(calls[5][0],'cdn.example');
+  // 物理 a 清单无效换 b；子清单/密钥复用 b；分片 b 断连换 a 后复用。
+  assert.deepEqual(calls.map(c=>c[2]),[a,b,b,b,b,a,a]);
+  assert.equal(calls[3][0],'keys.example');
+  assert.equal(calls[4][0],'cdn.example');
+  // HTTP 403 是站点响应：只请求一次，不换路、不切回系统/TUN。
+  const blocked = await get('https://blocked.example/blocked.m3u8');
+  assert.equal(blocked.status,403);
+  assert.deepEqual(calls.map(c=>c[2]).slice(-1),[a]);
 });
 
 test('大清单协商压缩后仍能正确重写，视频片段不发送清单压缩头', {timeout:5000},async t=>{
@@ -290,7 +293,7 @@ test('大清单协商压缩后仍能正确重写，视频片段不发送清单�
   assert.equal(await (await fetch(base+body.split('\n')[2])).text(),'media');
 });
 
-test('正常路径不做额外探测，404 不重复，所有路径失败后原样返回最后状态', {timeout:5000},async t=>{
+test('正常路径不做额外探测，404/403 不重复换路，原样返回状态', {timeout:5000},async t=>{
   const {calls,get} = await fixture(t,(req,res)=>{
     if (req.url==='/good') return res.end('ok');
     if (req.url==='/gone') return res.writeHead(404).end('gone');
@@ -301,28 +304,63 @@ test('正常路径不做额外探测，404 不重复，所有路径失败后原�
   const failed = await get('https://new.example/bad.m3u8');
   assert.equal(failed.status,403);
   assert.equal(await failed.text(),'denied');
-  assert.deepEqual(calls.map(c=>c[2]),['system','system','system',a,b]);
+  assert.deepEqual(calls.map(c=>c[2]),[a,a,a]);
 });
 
 test('等待响应超时后继续尝试，主动取消时立即停止', {timeout:5000}, async t=>{
   const {calls} = await fixture(t,(req,res)=>{
-    if (req.headers.via===a) res.end('ok');
+    if (req.headers.via===b) res.end('ok');
   });
   const start = signal=>requestStream(new URL('https://wait.example/slow'),{timeout:100,signal},{});
   const result = await start(new AbortController().signal);
   result.response.resume();
   await once(result.response,'end');
-  assert.deepEqual(calls.map(c=>c[2]),['system',a]);
+  assert.deepEqual(calls.map(c=>c[2]),[a,b]);
   const ctl = new AbortController();
   const pending = requestStream(new URL('https://cancel.example/stop'),{timeout:500,signal:ctl.signal},{});
   setTimeout(()=>ctl.abort(),30);
   await assert.rejects(pending);
-  assert.deepEqual(calls.map(c=>c[2]),['system',a,'system']);
+  assert.deepEqual(calls.map(c=>c[2]),[a,b,a]);
 });
 
-test('nativeHlsPlan：TUN 先试 libmpv、代理传给 mpv、网卡路留网关', () => {
+test('nativeHlsPlan：物理网卡优先时留网关绑网卡，本地地址原生', () => {
   const plan = nativeHlsPlan('media.example');
-  // 本机测试环境带 TUN 虚拟 DNS：不再一律网关，先试原生、失败回退
-  assert.equal(plan.mode, 'native');
+  assert.equal(plan.mode, 'gateway');
   assert.equal(nativeHlsPlan('localhost').mode, 'native');
+});
+
+test('网络模式：物理优先/仅物理/跟随系统，1.9.23', () => {
+  const state = { interfaces:[
+    {address:'198.18.0.1',family:4,pointToPoint:true,cidr:'198.18.0.1/30'},
+    {address:a,family:4}], servers:['198.18.0.2'] };
+  const kinds = mode => new NetworkPaths({inspect:()=>state,mode}).plan('tv.example').map(r=>r.kind);
+  assert.deepEqual(kinds('smart'),['interface','virtual','system']);
+  assert.deepEqual(kinds('physical'),['interface']);
+  assert.deepEqual(kinds('system'),['system']);
+  assert.deepEqual(kinds('bogus'),['interface','virtual','system']);
+  const noPhysical = { interfaces:[state.interfaces[0]], servers:['198.18.0.2'] };
+  assert.deepEqual(new NetworkPaths({inspect:()=>noPhysical,mode:'physical'}).plan('tv.example'),[]);
+});
+
+test('直播源直接列出分组和频道，HLS 无引号 URI 改写走网关，1.9.23', async t => {
+  const { collectLiveGroups } = require('../lib/sources/lives');
+  const { groups } = await collectLiveGroups([
+    { name:'直列源', groups:[{ name:'央视', channels:[
+      { name:'CCTV1', url:'https://live.example/cctv1.m3u8' },
+      'CCTV2,https://live.example/cctv2.m3u8' ] }] },
+    { name:'频道源', channels:[{ name:'卫视', url:'https://live.example/ws.m3u8' }] }
+  ]);
+  assert.deepEqual(groups.map(g=>g.name).sort(),['央视','频道源'].sort());
+  assert.equal(groups.flatMap(g=>g.channels).length,3);
+
+  const {calls,get} = await fixture(t,(req,res)=>{
+    if (req.url==='/list.m3u8') return res.end(
+      '#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI=key.bin\n' +
+      '#EXT-X-MAP:URI=init.mp4\n#EXTINF:4,\nseg.ts\n');
+    res.end('asset');
+  });
+  const body = await (await get('https://hls.example/list.m3u8')).text();
+  assert.match(body,/URI="\/api\/stream\?[^"]*key\.bin/);
+  assert.match(body,/URI="\/api\/stream\?[^"]*init\.mp4/);
+  assert.ok(calls.length>=1);
 });

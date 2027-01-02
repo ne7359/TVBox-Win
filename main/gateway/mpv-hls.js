@@ -20,7 +20,8 @@ function rewrite(text, address) {
     const value = line.trim();
     if (!value) return '';
     if (!value.startsWith('#')) return address(value);
-    return line.replace(/\bURI="([^"]+)"/g, (_, uri) => 'URI="' + address(uri) + '"');
+    return line.replace(/\bURI=(?:"([^"]+)"|'([^']+)'|([^,\s]+))/g,
+      (_, dq, sq, bare) => 'URI="' + address(dq || sq || bare) + '"');
   }).join('\n'));
 }
 

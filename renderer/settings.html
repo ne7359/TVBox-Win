@@ -158,6 +158,7 @@
         <div class="setting-row"><span>自动连播下一集</span><div class="grow"></div><div class="switch" id="swAutoNext"></div></div>
         <div class="setting-row"><span>全局预加载下一集<em class="muted" style="font-style:normal;font-size:12px">（根据网速和缓冲预读最多 8 MiB，当前集优先。部分网盘会临时转存）</em></span><div class="grow"></div><div class="switch" id="swPreResolveNext"></div></div>
         <div class="setting-row"><span>暂停时后台预缓冲<em class="muted" style="font-style:normal;font-size:12px">（暂停期间继续向前缓存，续播/拖动更快出画；进度条浅青色段为预取前沿）</em></span><div class="grow"></div><div class="switch" id="swPausePrebuffer"></div></div>
+        <div class="setting-row"><span>网络模式<em class="muted" style="font-style:normal;font-size:12px">（退出并重新打开应用后生效；直连时站点可见本地宽带公网 IP）</em></span><div class="grow"></div><select class="input" id="selNetworkMode" style="width:230px"><option value="smart">物理网卡优先（默认）</option><option value="physical">仅物理网卡直连</option><option value="system">跟随系统</option></select></div>
         <div class="setting-row"><span>预缓冲时长</span><div class="grow"></div><select class="input" id="selPrebufferMin" style="width:110px"><option value="1">1 分钟</option><option value="3">3 分钟</option><option value="5">5 分钟</option><option value="10">10 分钟</option></select></div>
       </div>
       <div class="card">

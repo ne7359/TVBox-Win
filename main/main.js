@@ -533,6 +533,10 @@ const decodeMode = ['hw', 'sw'].includes(readFlags().decodeMode)
   ? readFlags().decodeMode
   : (readFlags().disableHwAccel ? 'sw' : 'auto');
 const hwAccelOff = decodeMode === 'sw';
+// 网络模式（1.9.23）：启动时读入并传给网关与后端引擎，改设置后重启生效。
+// smart=物理网卡优先、失败再试虚拟网卡/系统；physical=仅物理直连；system=跟随系统。
+process.env.TVBOX_NETWORK_MODE = ['smart','physical','system'].includes(readFlags().networkMode)
+  ? readFlags().networkMode : 'smart';
 if (hwAccelOff) {
   app.disableHardwareAcceleration();
   try { logLine('[GPU] 软件解码（硬件加速已关闭）'); } catch (e) {}

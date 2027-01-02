@@ -199,7 +199,10 @@ function handleStreamProxy(req, res, targetUrl, customHeadersStr, redirectDepth 
         if (trimmed.startsWith('#')) {
           if (trimmed.startsWith('#EXT-X-STREAM-INF:')) variant = true;
           const nested = /^#EXT-X-(MEDIA|I-FRAME-STREAM-INF|RENDITION-REPORT):/.test(trimmed);
-          return line.replace(/URI=["']([^"']+)["']/g, (_, uri) => 'URI="' + proxied(uri,nested) + '"');
+          // EXT-X-KEY/MAP/PART/PRELOAD-HINT 等标签的 URI 都改写走网关，
+          // 含少数源站写成无引号 URI=地址 的不规范形式。
+          return line.replace(/URI=(?:"([^"]+)"|'([^']+)'|([^,\s]+))/g,
+            (_, dq, sq, bare) => 'URI="' + proxied(dq || sq || bare, nested) + '"');
         }
         const next = proxied(trimmed,variant);
         variant = false;

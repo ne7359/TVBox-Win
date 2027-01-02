@@ -182,6 +182,8 @@ function initAppSwitches() {
     }
   })();
   $('#swCloseTray').classList.toggle('on', readFlags().closeToTray !== false);
+  $('#selNetworkMode').value = ['smart','physical','system'].includes(readFlags().networkMode)
+    ? readFlags().networkMode : 'smart';
   const settings = store.getSettings();
   for (const [id, key] of Object.entries(switches)) {
     $('#' + id).classList.toggle('on', settings[key] !== false);
@@ -208,6 +210,14 @@ $('#swAutostart').addEventListener('click', busyAction(async (e) => {
     e.currentTarget.classList.toggle('on', on);
   }
 }));
+$('#selNetworkMode').addEventListener('change', (e) => {
+  const mode = e.currentTarget.value;
+  const flags = readFlags();
+  flags.networkMode = mode;
+  store.writeJSON('tvboxw_appflags', flags);
+  if (window.tvboxNative && window.tvboxNative.setFlag) window.tvboxNative.setFlag('networkMode', mode);
+  toast('网络模式已保存，退出并重新打开应用后生效', 'ok');
+});
 $('#swCloseTray').addEventListener('click', (e) => {
   const on = !e.currentTarget.classList.contains('on');
   e.currentTarget.classList.toggle('on', on);

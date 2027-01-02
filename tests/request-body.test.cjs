@@ -12,7 +12,7 @@ const { setupOutbound } = require('../lib/proxy-preload');
 const { network } = require('../lib/network-paths');
 const { httpRequest } = require('../lib/sources/http');
 
-test('Mihomo TUN 接管域名，首字节超过两秒仍能完成请求', async t=>{
+test('物理网卡优先于 TUN，首字节超过两秒仍能完成请求', async t=>{
   t.mock.method(network,'inspect',()=>({
     interfaces:[{address:'10.85.0.1',family:4,pointToPoint:true,cidr:'10.85.0.1/30'},{address:'192.0.2.11',family:4}],
     servers:['10.85.0.2']
@@ -31,8 +31,8 @@ test('Mihomo TUN 接管域名，首字节超过两秒仍能完成请求', async 
   let attempts = 0;
   agent.createConnection = opts=>{
     attempts++;
-    assert.equal(opts.localAddress,undefined);
-    assert.equal(opts.lookup,undefined);
+    assert.equal(opts.localAddress,'192.0.2.11');
+    assert.equal(typeof opts.lookup,'function');
     return net.connect(server.address().port,'127.0.0.1');
   };
   setupOutbound();
@@ -43,7 +43,7 @@ test('Mihomo TUN 接管域名，首字节超过两秒仍能完成请求', async 
   assert.equal(attempts,1);
 });
 
-test('TUN 探测超时、备用网卡 DNS 失败后，继续到下一张网卡并复用成功路径', {timeout:8000}, async t=>{
+test('物理网卡 DNS 失败后继续下一张并复用成功路径', {timeout:8000}, async t=>{
   const addresses = ['192.0.2.11','192.0.2.12','192.0.2.13'];
   t.mock.method(network,'inspect',()=>({
     interfaces:[{address:'10.9.0.1',family:4,pointToPoint:true,cidr:'10.9.0.1/30'},
@@ -89,9 +89,9 @@ test('TUN 探测超时、备用网卡 DNS 失败后，继续到下一张网卡�
   });
   assert.equal(await read(),'homepage');
   assert.equal(network.tunnel,true);
-  assert.deepEqual(attempts,['system',addresses[0],addresses[1]]);
+  assert.deepEqual(attempts,[addresses[0],addresses[1]]);
   assert.equal(await read(),'homepage');
-  assert.equal(attempts[3],addresses[1]);
+  assert.equal(attempts[2],addresses[1]);
 });
 
 test('延后交付 socket 仍遵守 setTimeout，切换中主动取消不会重试', {timeout:3000}, async t=>{
@@ -121,7 +121,7 @@ test('延后交付 socket 仍遵守 setTimeout，切换中主动取消不会重�
   assert.equal(calls,2);
 });
 
-test('后端 GET 的超时、拒绝响应与恢复只交付一次，POST 的 403 不重放', async t=>{
+test('后端 GET 超时换路、HTTP 503 不换路只交付一次，POST 的 403 不重放', async t=>{
   const addresses = ['192.0.2.15','192.0.2.16'];
   t.mock.method(network,'inspect',()=>({interfaces:addresses.map(address=>({address,family:4})),servers:[]}));
   network.nextCheck = 0;
@@ -157,10 +157,10 @@ test('后端 GET 的超时、拒绝响应与恢复只交付一次，POST 的 403
     request.on('timeout',()=>request.destroy(Error('timeout')));
     request.end();
   });
-  assert.equal(await send('GET'),200);
-  assert.deepEqual(attempts,['system',...addresses]);
+  assert.equal(await send('GET'),503);
+  assert.deepEqual(attempts,addresses);
   assert.equal(await send('POST'),403);
-  assert.equal(attempts.length,4);
+  assert.equal(attempts.length,3);
   assert.equal(count,2);
 });
 
@@ -185,7 +185,7 @@ test('显式可重试 POST 首路超时后换网卡并重放正文，普通 POST
   agent.createConnection = opts=>{
     const route = opts.localAddress || 'system';
     attempts.push(route);
-    return net.connect(route==='system' ? stall.address().port : good.address().port,'127.0.0.1');
+    return net.connect(route===addresses[0] ? stall.address().port : good.address().port,'127.0.0.1');
   };
   t.after(()=>{
     network.nextCheck = 0;
@@ -201,13 +201,13 @@ test('显式可重试 POST 首路超时后换网卡并重放正文，普通 POST
   const ok = await httpRequest('http://retry-post.example/link',sendOpts({retryOnTimeout:true}));
   assert.equal(ok.statusCode,200);
   assert.equal(Buffer.from(ok.body).toString('utf8'),'ok');
-  assert.deepEqual(attempts,['system',addresses[0]]);
+  assert.deepEqual(attempts,addresses);
   assert.deepEqual(bodies,[body]);
 
   attempts.length = 0;
   bodies.length = 0;
   await assert.rejects(httpRequest('http://plain-post.example/write',sendOpts({})),/请求超时|超时/);
-  assert.deepEqual(attempts,['system']);
+  assert.deepEqual(attempts,[addresses[0]]);
   assert.deepEqual(bodies,[]);
 });
 
@@ -266,13 +266,13 @@ test('仅夸克 HTTPS 分享凭证查询可在超时和连续断连时换路，�
   }
 
   assert.equal(await post(https,host,path),200);
-  assert.deepEqual(attempts,['system',addresses[0]]);
+  assert.deepEqual(attempts,addresses);
   assert.deepEqual(received,Array(2).fill(['POST',host,path,body]));
 
-  // 普通 POST 允许一次快速断连重试。连续两次断连验证只读接口可继续换路。
+  // 连续两次断连验证只读接口可继续换路到系统路。
   disconnects = 2;
   assert.equal(await post(https,host,path,true),200);
-  assert.deepEqual(attempts,['system',...addresses]);
+  assert.deepEqual(attempts,[...addresses,'system']);
   assert.deepEqual(received,Array(3).fill(['POST',host,path,body]));
 
   disconnects = 0;
@@ -281,7 +281,7 @@ test('仅夸克 HTTPS 分享凭证查询可在超时和连续断连时换路，�
     [https,host+'.example',path], [http,host,path]
   ]) {
     await assert.rejects(post(mod,hostname,route), /POST timeout/);
-    assert.deepEqual(attempts,['system']);
+    assert.deepEqual(attempts,[addresses[0]]);
     assert.deepEqual(received,[['POST',hostname,route,body]]);
   }
 });
@@ -334,8 +334,8 @@ test('媒体探测启用网络适配后，详情和播放 POST 的正文、编�
   assert.equal(await direct(), 200);
   assert.equal(await send('media.invalid', '/play', body), 200);
   setupOutbound();
-  assert.equal(await send('media.invalid', '/retry', '和片尾', '片头'), 200);
-  assert.deepEqual(received, [body, body, body, '片头和片尾', '片头和片尾']);
+  // 普通 POST 写操作断连不换路重放，避免重复提交。
+  await assert.rejects(send('media.invalid', '/retry', '和片尾', '片头'));
+  assert.deepEqual(received, [body, body, body, '片头和片尾']);
   assert.equal(writeCallbacks, 1);
-  assert.equal(endCallbacks, 4);
 });

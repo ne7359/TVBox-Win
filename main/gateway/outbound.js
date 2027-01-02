@@ -1,7 +1,7 @@
 'use strict';
 const { once } = require('node:events');
 const transport = require('../../lib/transport');
-const { network, external, retryStatus } = require('../../lib/network-paths');
+const { network, external } = require('../../lib/network-paths');
 const { streamDebug } = require('./runtime');
 const { decodeBody } = require('../../lib/response-body');
 
@@ -9,19 +9,19 @@ const { decodeBody } = require('../../lib/response-body');
 function needsGateway(hostname) {
   if (typeof hostname !== 'string' || !external(hostname)) return false;
   const [first] = network.plan(hostname);
-  return network.fake || first.kind !== 'system';
+  return !first || network.fake || first.kind !== 'system';
 }
 
 // HLS 走 libmpv 还是网关(Chromium)：
 // - 首选路是系统代理：把代理地址传给 mpv(http-proxy)，仍走 libmpv；
-// - 只有 TUN 虚拟地址(fake-ip)：先试 libmpv 直连(TUN 会接管路由)，
-//   失败由播放器恢复链自动回退 Chromium，不再一律判网关；
-// - 首选路是指定网卡(学到的换路)：mpv 无法绑网卡，留网关。
+// - 首选路是物理/虚拟网卡：mpv 无法绑网卡，留网关按选路策略取流；
+// - 首选路是系统（跟随系统模式或无网卡候选）：libmpv 直连。
 function nativeHlsPlan(hostname) {
   if (typeof hostname !== 'string' || !external(hostname)) return { mode: 'native' };
   const [first] = network.plan(hostname);
+  if (!first) return { mode: 'gateway', reason: 'no-physical' };
   if (first.kind === 'proxy') return { mode: 'native', proxy: first.id };
-  if (first.kind === 'interface') return { mode: 'gateway', reason: 'interface' };
+  if (first.kind === 'interface' || first.kind === 'virtual') return { mode: 'gateway', reason: first.kind };
   return { mode: 'native', tun: !!network.fake };
 }
 
@@ -58,6 +58,8 @@ async function requestStream(target, options, { group, kind, tag, preload }, pat
   const internal = transport.socketPath(target);
   if (!internal && external(host)) await paths.checkProxy();
   const plan = paths.plan(internal ? '' : host, group);
+  if (!plan.length) throw Object.assign(
+    Error('仅物理网卡直连模式下没有可用物理网卡'),{code:'ENETUNREACH'});
   // 推测请求不与当前播放争用重试，也不改变站点的前台选路记录。
   const routes = preload ? plan.slice(0, 1) : plan;
   for (const [i,route] of routes.entries()) {
@@ -70,10 +72,8 @@ async function requestStream(target, options, { group, kind, tag, preload }, pat
       response = await open(target, connection, timeout);
       const status = response.statusCode;
       streamDebug(tag+' path='+route.kind+' attempt='+(i+1)+'/'+routes.length+' status='+status);
-      if (!preload && retryStatus(status) && !internal) {
-        paths.reject(host,route,group);
-        if (!last) { response.destroy(); continue; }
-      }
+      // HTTP 错误是站点响应不是连接失败：直接交付，不换路、不切回 TUN。
+      // 清单内容无效（HTML 冒充等）仍在下面抛错换路，那是内容问题。
       if (status!==200 && status!==206) return { response };
 
       const type = response.headers['content-type'] || '';
