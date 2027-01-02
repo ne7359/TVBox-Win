@@ -9,11 +9,26 @@ export function initAppearancePanel(spotlight) {
   let apState = getAppearanceState({ migrate: true });
   function applyAppearance() {
     applyAppearanceShared(apState);
-    // 原生标题栏和固定主区是两个堆叠上下文，横排导航必须放进标题栏才可见、可点击。
+    // 1.9.21 顶部导航：松间画报/深海蓝把导航常驻标题栏，放在「服务正常」前面，
+    // 改短名（推荐/搜索/收藏/历史），设置中心只留齿轮图标；品牌点击不再展开侧栏。
+    // 暮色影院保持原样：导航回左侧栏浮层，长名与「设置中心」文字照旧。
     const nav = $('.sidebar');
-    const compact = apState.skin === 'ocean';
-    if (compact && nav.parentElement !== $('#titlebar')) $('#titlebar .brand').after(nav);
-    if (!compact && nav.parentElement !== $('.app')) $('.app').prepend(nav);
+    const topNav = ['journal', 'ocean'].includes(apState.skin);
+    if (topNav) {
+      const svc = $('#svcStatus');
+      if (nav.parentElement !== svc.parentElement || nav.nextElementSibling !== svc) svc.before(nav);
+    } else if (nav.parentElement !== $('.app')) $('.app').prepend(nav);
+    const labels = topNav
+      ? { navHome: '推荐', navSearch: '搜索', navFav: '收藏', navHistory: '历史', navSettings: '' }
+      : { navHome: '首页推荐', navSearch: '全网搜索', navFav: '我的收藏', navHistory: '播放历史', navSettings: '设置中心' };
+    for (const [id, text] of Object.entries(labels)) {
+      const label = document.querySelector('#' + id + ' .nav-label');
+      if (label) { label.textContent = text; label.hidden = !text; }
+    }
+    const settingsBtn = $('#navSettings');
+    if (settingsBtn) { settingsBtn.title = '设置中心'; settingsBtn.setAttribute('aria-label', '设置中心'); }
+    const brand = $('#brandToggle');
+    if (brand) brand.title = topNav ? 'QTM影视' : '点击展开/收起左侧栏';
   }
   function saveAppearance() { saveAndBroadcastAppearance(apState); }
   const saveAppearanceDebounced = debounce(() => saveAppearance(), 300);

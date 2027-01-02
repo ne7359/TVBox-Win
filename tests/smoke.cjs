@@ -999,6 +999,29 @@ app.whenReady().then(async()=>{
         document.querySelector('#spotlight').offsetHeight>0, getComputedStyle(document.documentElement).getPropertyValue('--card-gap')];
     })()`);
     assert.equal(view[1],true,'navigation unreachable in '+skin);
+    // 1.9.21 顶部导航：松间/深海蓝导航在标题栏服务状态前、短名+齿轮、品牌点击不展开；
+    // 暮色影院保持原样：左侧栏、长名、品牌点击展开。
+    const navInfo=await run(main,`(()=>{const nav=document.querySelector('.sidebar'),svc=document.querySelector('#svcStatus');
+      const label=id=>document.querySelector('#'+id+' .nav-label');
+      return [nav.parentElement.className,nav.nextElementSibling===svc,
+        ['navHome','navSearch','navFav','navHistory','navSettings'].map(id=>label(id).hidden?'':label(id).textContent),
+        document.querySelector('#navSettings').title,document.querySelector('#brandToggle').title];})()`);
+    if(skin==='cinema') {
+      assert.equal(navInfo[0],'app','cinema nav should stay in sidebar');
+      assert.deepEqual(navInfo[2],['首页推荐','全网搜索','我的收藏','播放历史','设置中心'],'cinema labels unchanged');
+      await run(main,"document.body.classList.add('nav-hidden');document.querySelector('#brandToggle').click()");
+      assert.equal(await run(main,"document.body.classList.contains('nav-hidden')"),false,'cinema brand should expand sidebar');
+      await run(main,"document.body.classList.remove('nav-hidden')");
+    } else {
+      assert.equal(navInfo[0],'titlebar','top nav expected in '+skin);
+      assert.equal(navInfo[1],true,'top nav should sit before service status in '+skin);
+      assert.deepEqual(navInfo[2],['推荐','搜索','收藏','历史',''],'short labels + gear only in '+skin);
+      assert.equal(navInfo[3],'设置中心','gear tooltip in '+skin);
+      await run(main,"document.body.classList.add('nav-hidden');document.querySelector('#brandToggle').click()");
+      assert.equal(await run(main,"document.body.classList.contains('nav-hidden')"),true,'brand click must not toggle sidebar in '+skin);
+      assert.equal(await run(main,"document.querySelector('#navHome').getBoundingClientRect().width>0"),true,'top nav stays visible in '+skin);
+      await run(main,"document.body.classList.remove('nav-hidden')");
+    }
     assert.equal(view[2],['cinema','journal'].includes(skin));
     assert.equal(view[0],true,'toolbar overflow in '+skin);
     if(skin==='cinema') assert.equal(view[3],'22px');

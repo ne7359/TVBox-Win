@@ -118,8 +118,8 @@ body[data-skin="ocean"] .line-chips {gap:5px;}
 }
 body.ap-bg-light .side .sm-poster {box-shadow:var(--shadow-1);}
 
-/* 暮色影院的窄导航 更改 首页推荐 左侧边栏下移40px */
-body[data-skin="cinema"] .sidebar {padding:64px 9px 14px;gap:10px;}
+/* 暮色影院的窄导航 */
+body[data-skin="cinema"] .sidebar {padding:44px 9px 14px;gap:10px;}
 body[data-skin="cinema"] .nav-item {flex-direction:column;align-items:center;gap:7px;text-align:center;padding:13px 0; font-size:12px;border-radius:13px;}
 body[data-skin="cinema"] .nav-item svg {width:21px;height:21px; flex-basis:21px;stroke-width:1.7;}
 body[data-skin="cinema"] .nav-item.active::before {display:none;}
@@ -406,4 +406,35 @@ body[data-skin="cinema"] .focus-info .focus-note {max-width:43em;}
   .focus-pages .page-tick {display:none;}
   body[data-skin="journal"] .nav-item {padding-inline:8px;gap:6px;font-size:12.5px;}
   .focus-pages {bottom:14px;}
+}
+
+/* ===== 1.9.21 顶部导航：仅松间画报/深海蓝，暮色影院绝对不动 ===== */
+/* 导航常驻标题栏，位于「服务正常」前面（外观按钮在下一行顶栏右侧）；品牌不再是侧栏开关 */
+body:is([data-skin="journal"],[data-skin="ocean"]) #brandToggle {cursor:default;}
+body:is([data-skin="journal"],[data-skin="ocean"]) .titlebar .sidebar {
+  position:static;transform:none;box-shadow:none;width:auto;height:auto;flex:0 1 auto;min-width:0;
+  flex-direction:row;align-items:center;gap:6px;padding:0;margin-left:18px;
+  background:transparent;border:none;-webkit-app-region:no-drag;
+}
+body.nav-hidden:is([data-skin="journal"],[data-skin="ocean"]) .titlebar .sidebar {transform:none;}
+body:is([data-skin="journal"],[data-skin="ocean"]) .titlebar .sidebar :is(.side-foot,.side-gap) {display:none;}
+body:is([data-skin="journal"],[data-skin="ocean"]) .titlebar .nav-item {
+  width:auto;flex-direction:row;align-items:center;gap:7px;padding:6px 11px;
+  white-space:nowrap;font-size:13.5px;border-radius:8px;text-align:left;letter-spacing:0;
+}
+body:is([data-skin="journal"],[data-skin="ocean"]) .titlebar .nav-item svg {width:16px;height:16px;flex-basis:16px;stroke-width:1.8;}
+body:is([data-skin="journal"],[data-skin="ocean"]) .titlebar .nav-item.active::before {display:none;}
+body:is([data-skin="journal"],[data-skin="ocean"]) .titlebar .nav-item.active {background:var(--accent);color:var(--on-accent);}
+body:is([data-skin="journal"],[data-skin="ocean"]) .titlebar .sidebar .nav-badge {
+  position:static;margin-left:2px;min-width:16px;padding:0 5px;font-size:10.5px;line-height:16px;
+}
+body:is([data-skin="journal"],[data-skin="ocean"]) .titlebar .nav-item.active .nav-badge {color:inherit;background:#ffffff2e;}
+/* 设置中心只留齿轮图标，文字由 JS 隐藏 */
+body:is([data-skin="journal"],[data-skin="ocean"]) .titlebar #navSettings {padding:6px 8px;}
+body:is([data-skin="journal"],[data-skin="ocean"]) .titlebar #navSettings svg {width:18px;height:18px;flex-basis:18px;}
+@media (max-width:1180px) {
+  body:is([data-skin="journal"],[data-skin="ocean"]) .titlebar .sidebar {gap:2px;margin-left:8px;}
+  body:is([data-skin="journal"],[data-skin="ocean"]) .titlebar .nav-item {padding-inline:7px;font-size:13px;}
+  body:is([data-skin="journal"],[data-skin="ocean"]) .titlebar .nav-item svg {display:none;}
+  body:is([data-skin="journal"],[data-skin="ocean"]) .titlebar #navSettings svg {display:block;}
 }
