@@ -4,6 +4,7 @@ import { safeFetchJson, sharePlayError, parseLines, buildProxyUrl, isHlsUrl, dec
 import * as store from './store.js';
 import { initAppearanceSync } from './appearance.js';
 import { I } from './icons.js';
+import { episodeLabel } from './episode-label.js';
 import { infoPanel } from './player/info.js';
 import { resolveEpisode, matchEpisode, playbackFailure, detailFailureNotice, loginPrompt, freshSpiderUrl, workHash, preferredTrack } from './player/playback-state.js';
 import { createEpisodeResolver } from './player/episode-resolver.js';
@@ -11,7 +12,7 @@ import { createPrebuffer } from './player/prebuffer.js';
 import { createRemuxPlayer, remuxFormat } from './player/remux.js';
 import { createExternalAudio } from './player/external-audio.js';
 import { createSubtitles } from './player/subtitles.js';
-import { initPlaylist, preferLinesByLogin, warmPanLogin } from './player/playlist.js';
+import { initPlaylist, refreshSideFavorite, preferLinesByLogin, warmPanLogin } from './player/playlist.js';
 import { adjacentLine, initialCmsLine } from './player/cms-lines.js';
 import { createTrackProbe } from './player/track-probe.js';
 import { initQualityMenu } from './player/quality.js';
@@ -119,6 +120,7 @@ function canSkip() {
     segments.skipIntro + segments.skipOutro + 10 < video.duration;
 }
 store.onBroadcast(({ type, data }) => {
+  if (type === 'fav-updated') refreshSideFavorite(S, work);
   if (type === 'pre-resolve-changed' && S.options) {
     S.options.preResolveNext = store.getSettings().preResolveNext;
     if (!S.options.preResolveNext) episodeResolver.cancelNext();
@@ -147,6 +149,7 @@ function showLoad(show, text) {
 }
 function fatal(msg, login = null) {
   showLoad(false);
+  $('#sideBody .ep-loading')?.replaceWith(el('div', { class: 'cm-note' }, '未能加载剧集'));
   $('#startOverlay').classList.add('hidden');
   $('#endedOverlay').classList.add('hidden');
   $('#fatalBox').classList.toggle('login-required', !!login);
@@ -296,9 +299,13 @@ function showCenterNote(text, ms = 2800) {
 
 function updateTitle() {
   const ep = S.lines[S.lineIndex] && S.lines[S.lineIndex].eps[S.epIndex];
-  const name = (S.vod && S.vod.vod_name) || '播放器';
-  $('#tbTitle').textContent = ep ? `${name} · ${ep.name}` : name;
-  document.title = ep ? `${name} · ${ep.name}` : name;
+  const name = S.vod.vod_name || payload.vodName || '播放器';
+  const label = episodeLabel(ep?.name);
+  const title = ep ? name + ' · ' + label.title : name;
+  $('#tbTitle').textContent = title;
+  $('#tbTitle').title = ep ? name + ' · ' + ep.name : name;
+  $('#fileMeta').textContent = label.meta;
+  document.title = title;
 }
 
 // ===================== 服务探活 =====================
@@ -1752,7 +1759,7 @@ const attachQuality = initQualityMenu({ toggleMenu, closeMenus, showOsd, onNativ
 window.addEventListener('keydown', (e) => {
   const tag = document.activeElement && document.activeElement.tagName;
   if (/input|textarea/i.test(tag || '')) return;
-  if (e.key === ' ' && document.activeElement?.closest('.ctx-menu')) return;
+  if (e.key === ' ' && document.activeElement?.closest('.ctx-menu, .side button:focus-visible')) return;
   // 带 Ctrl/Alt/Meta 的组合键不抢：Ctrl+C 复制、Ctrl+S 保存等系统习惯
   // 操作不再误触单键快捷键（此前 Ctrl+C 会调出字幕菜单，实测反馈）
   if (e.ctrlKey || e.altKey || e.metaKey) return;
@@ -1917,6 +1924,8 @@ $('#btnSkipSeek').addEventListener('click', e => {
 
 async function bootstrap() { window.__bootDone = true;
   initAppearanceSync();
+  updateTitle();
+  if (payload.mode === 'detail') renderSidePanel({ pending: true });
   if (payload.initUrl) safeFetchJson(payload.initUrl, {}, 15000).catch(() => {});
   applyRate();
   setVolume(store.getSettings().muted ? 0 : lastVolume, false);
@@ -1924,7 +1933,7 @@ async function bootstrap() { window.__bootDone = true;
   if (payload.mode === 'detail') {
     const detailStarted = performance.now();
     warmPanLogin(payload);
-    setLoadText('正在获取选集…');
+    setLoadText('正在准备播放…');
     let data = null;
     try {
       // CMS 的两个首播请求分别给网关预留 2 秒通信时间。临时网络故障只重试一次。

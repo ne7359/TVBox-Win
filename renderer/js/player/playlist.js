@@ -1,6 +1,17 @@
 import { $, el, toast, loadPoster } from '../ui.js';
 import { safeFetchJson, decodePanShare } from '../spider.js';
 import * as store from '../store.js';
+import { I } from '../icons.js';
+import { episodeLabel } from '../episode-label.js';
+
+export function refreshSideFavorite(S, work) {
+  const btn = $('#sideBody .sm-fav');
+  if (!btn) return;
+  const saved = store.isFavorite(S.siteKey, S.vodId, work.sourceId);
+  btn.classList.toggle('active', saved);
+  btn.setAttribute('aria-pressed', String(saved));
+  btn.title = saved ? '取消收藏' : '加入收藏';
+}
 
 // 夸克的选集名为 [大小]文件名【目录】，目录本身也可能含【标签】。
 // 只为侧栏生成视图，播放、续播和换线始终使用线路中的原下标。
@@ -34,52 +45,84 @@ function quarkDirectories(eps) {
 export function initPlaylist({ S, work, currentLine, currentEp, selectEp, switchLine }) {
   // ===================== 侧栏 =====================
   $('#btnPanel').addEventListener('click', () => $('#sidePanel').classList.toggle('away'));
-  // QTM 已删「定位当前」按钮（用户自删）：目录选择器打开时自动切到当前集所在目录，
-  // 重开选集面板即回到当前目录，不再需要定位按钮。
-  let showCurrentDirectory;
+  $('#btnLocate').addEventListener('click', locateCurrentEp);
+  const heading = $('#episodeHeading'), sideTitle = $('#sideTitle');
+  let showCurrentDirectory, clearQuery;
+  let reverse = false, rawNames = false;
+  heading.remove();
 
-  function renderSidePanel() {
-    showCurrentDirectory = null;
+  let descriptionSize;
+  function observeDescription(description) {
+    descriptionSize ??= new ResizeObserver(entries => {
+      for (const { target: btn } of entries) {
+        if (btn.classList.contains('expanded')) continue;
+        btn.disabled = btn.scrollHeight <= btn.clientHeight;
+        btn.title = btn.disabled ? '' : '展开简介';
+      }
+    });
+    descriptionSize.observe(description);
+  }
+
+  function renderSidePanel({ pending = false } = {}) {
+    descriptionSize?.disconnect();
+    showCurrentDirectory = clearQuery = null;
     const body = $('#sideBody');
     body.innerHTML = '';
     const line = currentLine();
     const vod = S.vod || {};
-    $('#sideTitle').textContent = line ? `选集 · 共 ${line.eps.length} 集` : '选集';
+    sideTitle.textContent = !pending && line ? `选集 · 共 ${line.eps.length} 集` : '选集';
 
     // ---- 影片信息：海报 / 片名 / 来源 / 收藏 ----
+    const ep = currentEp();
+    const display = episodeLabel(ep?.name);
     const siteLabel = S.siteName || S.siteKey || '';
-    const favActive = store.isFavorite(S.siteKey, S.vodId, work.sourceId);
+    const favActive = !pending && store.isFavorite(S.siteKey, S.vodId, work.sourceId);
     const poster = el('img', { loading: 'lazy', alt: vod.vod_name || '' });
     loadPoster(poster, vod.vod_pic, vod.vod_name);
     const meta = el('div', { class: 'side-meta' },
       el('div', { class: 'sm-poster' }, poster),
       el('div', { class: 'sm-info' },
         el('div', { class: 'sm-name', title: vod.vod_name || '' }, vod.vod_name || '未知影片'),
+        ep && el('div', { class: 'sm-current ellipsis', title: ep.name }, display.title),
         el('div', { class: 'sm-src' },
-          el('span', { class: 'badge acc', title: '资源来源：' + siteLabel }, '来源 · ' + siteLabel),
-          el('button', {
+          el('span', { class: 'badge acc', title: '资源来源：' + siteLabel }, siteLabel),
+          !pending && el('button', {
             class: `sm-fav ${favActive ? 'active' : ''}`,
             title: favActive ? '取消收藏' : '加入收藏',
-            onclick: toggleSideFav
-          }, favActive ? '★' : '☆')
+            'aria-pressed': String(favActive), html: I.star, onclick: toggleSideFav
+          })
         )
       )
     );
+    if (pending) {
+      if (vod.vod_name || vod.vod_pic) body.append(meta);
+      body.append(el('div', { class: 'ep-loading', role: 'status' },
+        el('span', {}, '正在加载剧集…'),
+        el('div', { class: 'ep-list', 'aria-hidden': 'true' },
+          Array.from({ length: 9 }, () => el('i', { class: 'skeleton' })))));
+      return;
+    }
     body.append(meta);
+    const extra = el('div', { class: 'series-extra' });
 
     // ---- 简介（点击展开/收起）----
     if (vod.vod_content) {
-      body.append(el('div', {
-        class: 'sm-desc', title: '点击展开 / 收起',
-        onclick: (e) => e.currentTarget.classList.toggle('expanded')
-      }, String(vod.vod_content).replace(/<[^>]+>/g, '').trim()));
+      const description = el('button', {
+        class: 'sm-desc', 'aria-expanded': 'false',
+        onclick: ({ currentTarget: btn }) => {
+          const expanded = btn.classList.toggle('expanded');
+          btn.setAttribute('aria-expanded', String(expanded));
+          btn.title = expanded ? '收起简介' : '展开简介';
+        }
+      }, String(vod.vod_content).replace(/<[^>]+>/g, '').trim());
+      extra.append(description);
+      observeDescription(description);
     }
 
     // ---- 网盘分享链接（复制按钮在标题行右侧，链接独占一行避免挤压）----
-    const ep = currentEp();
     const share = ep && decodePanShare(ep.id);
     if (share) {
-      body.append(el('div', { class: 'cm-note', style: { background: 'var(--bg-2)', borderRadius: '8px', padding: '10px', marginBottom: '10px' } },
+      extra.append(el('div', { class: 'cm-note share-source' },
         el('div', { class: 'row', style: { marginBottom: '6px' } },
           el('span', { style: { fontWeight: '600' } }, `${share.provider.toUpperCase()} 网盘分享`),
           el('span', { style: { flex: '1' } }),
@@ -89,13 +132,16 @@ export function initPlaylist({ S, work, currentLine, currentEp, selectEp, switch
         el('a', { href: share.url, target: '_blank', style: { fontSize: '12px', wordBreak: 'break-all' } }, share.url)));
     }
 
+    body.append(extra);
+    body.append(heading);
+
     // ---- 线路 ----
     if (S.lines.length > 1) {
       const chips = el('div', { class: 'line-chips' });
       S.lines.forEach((l, li) => {
         chips.append(el('button', {
           class: `chip ${li === S.lineIndex ? 'active' : ''}`,
-          title: `切换到线路：${l.name}`,
+          title: `切换到线路：${l.name}`, 'aria-pressed': String(li === S.lineIndex),
           onclick: () => switchLine(li)
         }, l.name));
       });
@@ -107,29 +153,104 @@ export function initPlaylist({ S, work, currentLine, currentEp, selectEp, switch
       body.append(el('div', { class: 'cm-note' }, '暂无选集数据'));
       return;
     }
-    const grid = el('div');
-    function showRows(rows) {
-      grid.className = rows.some(row => row.label.length > 12) ? 'ep-list single' : 'ep-list';
+    const grid = el('div', { 'aria-label': '剧集列表' });
+    let available = [];
+    const filter = el('input', {
+      type: 'search', class: 'ep-query', placeholder: '搜集数或文件名', 'aria-label': '搜集数或文件名',
+      autocomplete: 'off', oninput: () => redraw(),
+      onkeydown: e => {
+        if (e.key === 'Escape') { e.preventDefault(); clearQuery(); }
+        if (e.key === 'Enter' && !e.isComposing) grid.querySelector('.ep-chip')?.focus();
+      }
+    });
+    const order = el('button', { class: 'ep-tool', title: '反转显示顺序，不改变连播顺序',
+      'aria-pressed': String(reverse), onclick: () => {
+        reverse = !reverse;
+        order.textContent = reverse ? '倒序' : '正序';
+        order.setAttribute('aria-pressed', String(reverse));
+        redraw();
+      }
+    }, reverse ? '倒序' : '正序');
+    const raw = el('button', { class: 'ep-tool', title: '显示原始文件名', 'aria-pressed': String(rawNames),
+      onclick: () => {
+        rawNames = !rawNames;
+        raw.setAttribute('aria-pressed', String(rawNames));
+        redraw();
+        centerCurrent();
+      }
+    }, '原名');
+    const tools = el('div', { class: 'ep-tools' },
+      el('label', { class: 'ep-find' }, el('span', { html: I.search, 'aria-hidden': 'true' }), filter), order, raw);
+    clearQuery = () => {
+      if (filter.value) { filter.value = ''; redraw(); }
+    };
+    function centerCurrent() {
+      grid.querySelector('[data-current]')?.scrollIntoView({ block: 'nearest' });
+    }
+    function redraw() {
+      const query = (filter.value || '').toLowerCase().replace(/\s+/g, '');
+      const numeric = /^\d+$/.test(query);
+      const matched = available.filter(row => {
+        if (!query) return true;
+        if (numeric && row.display.episode) return row.display.episode.includes(query);
+        return row.search.includes(query);
+      });
+      if (reverse) matched.reverse();
+      const detailed = available.some(row => row.display.formatted);
+      const full = rawNames || detailed || available.some(row => row.label.length > 12);
+      grid.className = full ? 'ep-list single' : 'ep-list';
       grid.replaceChildren();
-      for (const { index, label } of rows) {
+      for (const { index, label, display } of matched) {
+        const current = index === S.epIndex;
+        const original = line.eps[index].name;
+        const content = rawNames ? original : display.formatted ? [
+          el('span', { class: 'ep-text' },
+            el('strong', { class: 'ellipsis' }, display.episode),
+            el('small', { class: 'ellipsis' }, [display.series, display.meta].filter(Boolean).join(' · '))),
+          current ? el('span', { class: 'ep-state' }, '播放中') : null
+        ] : label;
         const chip = el('button', {
-          class: `ep-chip ${index === S.epIndex ? 'playing' : ''}`,
-          title: line.eps[index].name,
+          class: 'ep-chip' + (current ? ' playing' : '') + (display.formatted && !rawNames ? ' ep-file' : ''),
+          'data-compact': display.formatted && !display.series && display.meta.length <= 12,
+          title: original, 'aria-current': current ? 'true' : null,
           onclick: () => selectEp(S.lineIndex, index, 0)
-        }, label);
-        if (index === S.epIndex) chip.dataset.current = '1';
+        }, content);
+        if (current) chip.dataset.current = '1';
         grid.append(chip);
       }
+      if (!matched.length) grid.append(el('div', { class: 'ep-empty', role:'status' }, '没有匹配的剧集'));
+      grid.scrollTop = 0;
+    }
+    function showRows(rows) {
+      available = rows.map(row => {
+        const display = episodeLabel(line.eps[row.index].name);
+        const search = [display.original, display.title, display.meta].join(' ').toLowerCase().replace(/\s+/g, '');
+        return { ...row, display, search };
+      });
+      filter.value = '';
+      redraw();
     }
     const groups = share?.provider === 'quark' && quarkDirectories(line.eps);
     if (groups) {
       const picker = el('select', {
         id: 'epDirectory', class: 'input', 'aria-label': '选择剧集目录',
-        style: { width: '100%', marginBottom: '10px' },
         onkeydown: e => e.stopPropagation()
       });
+      picker.append(el('button', { type: 'button' }, el('selectedcontent')));
       for (const g of groups) {
-        picker.append(el('option', { title: g.path || '根目录' }, `${g.label} · ${g.rows.length} 集`));
+        // 目录名自带相同集数时只保留一次，完整路径仍可悬停查看。
+        const count = g.rows.length;
+        const label = g.label.replace(/[（(]\s*(\d+)\s*集\s*[）)]\s*$/, (text, n) => Number(n) === count ? '' : text);
+        const name = label.trim() || g.label;
+        const split = name.length > 14 ? name.lastIndexOf(' / ') : -1;
+        // 长路径优先显示末级目录，父目录仍可区分相同季号的不同版本。
+        const parts = split > 0 ? [
+          el('span', { class: 'dir-leaf' }, name.slice(split + 3)),
+          el('span', { class: 'dir-parent' }, name.slice(0, split))
+        ] : name;
+        picker.append(el('option', { title: g.path || '根目录', 'aria-label': name + '，' + count + ' 集' },
+          el('span', { class: 'dir-name' }, parts),
+          el('span', { class: 'dir-count' }, count + ' 集')));
       }
       function showGroup() {
         const group = groups[picker.selectedIndex];
@@ -146,10 +267,12 @@ export function initPlaylist({ S, work, currentLine, currentEp, selectEp, switch
     } else {
       showRows(line.eps.map((ep, index) => ({ index, label: ep.name })));
     }
+    if (line.eps.length > 1 || line.eps[0]?.name.length > 12) body.append(tools);
     body.append(grid);
+    centerCurrent();
   }
 
-  /** 播放器内收藏切换（只更新星星，不重建面板，保留选区滚动位置） */
+  /** 播放器内收藏切换（只更新按钮，不重建面板，保留选区滚动位置） */
   function toggleSideFav() {
     const added = store.toggleFavorite({
       sourceId: work.sourceId,
@@ -160,16 +283,12 @@ export function initPlaylist({ S, work, currentLine, currentEp, selectEp, switch
     });
     if (added === null) return;
     store.broadcast('fav-updated', {});
-    const btn = $('#sideBody .sm-fav');
-    if (btn) {
-      btn.classList.toggle('active', added);
-      btn.textContent = added ? '★' : '☆';
-      btn.title = added ? '取消收藏' : '加入收藏';
-    }
+    refreshSideFavorite(S, work);
     toast(added ? '已加入收藏' : '已取消收藏', 'ok', 1400);
   }
 
   function locateCurrentEp() {
+    clearQuery?.();
     if (showCurrentDirectory && !$('#sideBody .ep-chip[data-current]')) showCurrentDirectory();
     const cur = $('#sideBody .ep-chip[data-current]');
     if (cur) {

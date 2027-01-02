@@ -2,16 +2,18 @@
 import * as store from './store.js';
 
 export const STYLES = {
-  cinema:  { name:'暮色影院', desc:'宽幅焦点 · 橙红', accent:'#ff8158', cardW:152, gap:18, radius:12 },
-  journal: { name:'松间画报', desc:'纸面片单 · 松绿', accent:'#196449', cardW:162, gap:20, radius:5 },
-  ocean:   { name:'深海蓝', desc:'横向导航 · 冰蓝', accent:'#68c7ff', cardW:138, gap:13, radius:7 },
+  cinema:  { name:'暮色影院', desc:'窄侧栏', accent:'#ff8158', cardW:152, gap:18, radius:12 },
+  journal: { name:'松间画报', desc:'纸面片单', accent:'#196449', cardW:162, gap:20, radius:5, light:true },
+  ocean:   { name:'深海蓝', desc:'紧凑片库', accent:'#68c7ff', cardW:138, gap:13, radius:7, compact:true },
 };
-const KEYS = ['cardW','gap','radius','bg','accent','view','showSub','hoverLift','anim','spotlight'];
+const KEYS = ['cardW','gap','radius','bg','accent','view','showSub','hoverLift','anim','spotlight','autoRotate','showShelf'];
 const DEFAULT_SKIN = 'cinema';
+export const supportsSpotlight = ap => ap.view === 'poster' && !STYLES[ap.skin].compact;
 export function defaults(skin = DEFAULT_SKIN) {
   const {cardW,gap,radius} = STYLES[skin];
   return { skin, cardW, gap, radius, accent:'', bg:'default', view:'poster',
-    showSub:true, hoverLift:true, anim:true, spotlight:true };
+    showSub:true, hoverLift:true, anim:true, spotlight:true, showShelf:false,
+    autoRotate:!window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches };
 }
 export const AP_ACCENTS = [
   { v:'', name:'风格默认色' }, { v:'#4f9cff', name:'蓝' }, { v:'#22c3a6', name:'青' },
@@ -38,7 +40,7 @@ export function getAppearanceState({migrate=false}={}) {
   }
   // 旧版未标注风格或风格已下架时，优先恢复用户保存过的影院偏好。
   const valid = Object.hasOwn(STYLES,raw.skin);
-  const skin = valid ? raw.skin : DEFAULT_SKIN;
+  const skin = valid ? raw.skin : Object.keys(raw).length ? 'cinema' : DEFAULT_SKIN;
   const state = {...normalize(skin,valid ? raw : presets[skin]),presets};
   const stale = Object.keys(raw.presets || {}).some(id=>!Object.hasOwn(STYLES,id));
   if (migrate && (stale || (!valid && Object.keys(raw).length))) store.saveAppearance(state);
@@ -60,7 +62,10 @@ export function onAccentText(hex) {
     const n = parseInt(v,16)/255;
     return n<=0.04045 ? n/12.92 : ((n+0.055)/1.055)**2.4;
   });
-  return .2126*r+.7152*g+.0722*b > .2 ? '#131415' : '#fff';
+  // 选择与实色按钮对比度较高的前景，临界亮度附近使用纯黑。
+  const luminance = .2126*r+.7152*g+.0722*b;
+  if (luminance <= .18) return '#fff';
+  return luminance < .21 ? '#000' : '#131415';
 }
 
 let currentBar;
@@ -69,21 +74,27 @@ export function applyAppearance(ap) {
   r.setProperty('--card-w',ap.cardW+'px');
   r.setProperty('--card-gap',ap.gap+'px');
   r.setProperty('--card-radius',ap.radius+'px');
-  const acc = ap.accent || defaultAccent(ap);
-  r.setProperty('--accent',acc);
-  r.setProperty('--on-accent',onAccentText(acc));
-  r.setProperty('--accent-soft','color-mix(in srgb, '+acc+' 14%, transparent)');
   const body=document.body;
+  const dimPlayer = ap.bg==='default' && body.classList.contains('player-window');
+  const acc = ap.accent || (dimPlayer ? '#38e0b2' : defaultAccent(ap));
+  r.setProperty('--accent',acc);
+  const foreground = onAccentText(acc);
+  r.setProperty('--on-accent',foreground);
+  // 浅色背景上的亮色自定义主题（反之亦然）只用于实色底，文字和焦点环向正文色靠拢。
+  const light = ap.bg==='light' || (!dimPlayer && !!STYLES[ap.skin].light && ap.bg==='default');
+  const weak = light === (foreground !== '#fff');
+  r.setProperty('--ink-weight', weak ? '34%' : '70%');
+  r.setProperty('--accent-soft','color-mix(in srgb, '+acc+' 14%, transparent)');
   body.dataset.skin=ap.skin;
   const b=body.classList;
   b.toggle('ap-list',ap.view==='list');
-  b.toggle('ap-bg-light',ap.bg==='light' || (ap.skin==='journal' && ap.bg==='default'));
+  b.toggle('ap-bg-light', light);
   b.toggle('ap-bg-black',ap.bg==='black');
   b.toggle('hide-sub',!ap.showSub);
   b.toggle('no-lift',!ap.hoverLift);
   b.toggle('no-anim',!ap.anim);
-  b.toggle('has-feature',ap.spotlight && ap.view==='poster' && ['cinema','journal'].includes(ap.skin));
-  const bar = ap.bg==='default' ? ap.skin : ap.bg;
+  b.toggle('has-feature',ap.spotlight && supportsSpotlight(ap));
+  const bar = dimPlayer ? 'playerDark' : ap.bg==='default' ? ap.skin : ap.bg;
   if (currentBar!==bar && window.tvboxNative?.setTitleBarTheme) {
     currentBar=bar;
     window.tvboxNative.setTitleBarTheme(bar).catch(()=>{currentBar=null;});

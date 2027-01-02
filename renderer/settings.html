@@ -12,25 +12,29 @@
 <body data-skin="cinema">
 
 <header class="titlebar" id="stb">
-  <div class="brand"><span class="logo">TV</span>设置中心</div>
+  <div class="brand"><img class="logo-img" src="/assets/icon-192.png" alt="">设置中心</div>
   <div class="tb-spacer"></div>
   <div class="tb-status" id="svcDot"><span class="dot"></span></div>
 </header>
 
 <div class="s-layout">
   <!-- Tab 侧栏 -->
-  <nav class="s-nav">
+  <nav class="s-nav" aria-label="设置分类">
+    <div class="s-group">内容与来源</div>
     <button class="s-tab active" data-tab="pan"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M7 18a4.5 4.5 0 0 1-.4-9A6 6 0 0 1 18.3 10 3.8 3.8 0 0 1 17.5 18z"/></svg>网盘账号</button>
     <button class="s-tab" data-tab="sites"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m12 3 9 5-9 5-9-5z"/><path d="m4.5 12.5 7.5 4.2 7.5-4.2"/></svg>站源与播放</button>
     <button class="s-tab" data-tab="parses"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h4l2-3h8v5h2M4 17h4l2 3h8v-5h2"/><path d="m9 12 3-3 3 3-3 3z"/></svg>解析接口</button>
+    <div class="s-group">使用偏好</div>
     <button class="s-tab" data-tab="app"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M9 21h6M12 17v4"/></svg>应用设置</button>
     <button class="s-tab" data-tab="controls"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7h4m6 0h8M3 17h8m6 0h4"/><circle cx="10" cy="7" r="3"/><circle cx="14" cy="17" r="3"/></svg>播放控制</button>
     <button class="s-tab" data-tab="downloads"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg>下载管理</button>
+    <div class="s-group">系统</div>
     <button class="s-tab" data-tab="data"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 3h11l4 4v14H5z"/><path d="M8 3v5h7V3M8 21v-7h8v7"/></svg>数据备份</button>
     <button class="s-tab" data-tab="about"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.6v.2"/></svg>关于</button>
   </nav>
 
-  <main class="s-main" id="sMain">
+  <main class="s-main" id="sMain" aria-labelledby="settingsTitle">
+    <h1 id="settingsTitle">网盘账号</h1>
     <!-- ============ 网盘账号 ============ -->
     <section class="s-page active" id="tab-pan">
       <div class="prov-grid" id="provGrid"></div>
@@ -40,7 +44,7 @@
     <section class="s-page" id="tab-sites">
       <div class="card">
         <div class="card-head">
-          <h3>站源列表</h3>
+          <h2>站源列表</h2>
           <span class="muted" id="sitesCount"></span>
           <div class="grow"></div>
           <button class="btn sm" id="btnSitesReset">重置</button>
@@ -50,12 +54,12 @@
         <div class="site-list" id="siteList"></div>
       </div>
       <div class="card">
-        <div class="card-head"><h3>网盘解析优先级</h3></div>
+        <div class="card-head"><h2>网盘解析优先级</h2></div>
         <div class="row wrap" id="panPriorityHost"></div>
         <div class="muted tip">点击卡片上/下箭头调整顺序，"direct" 恒在末尾（直链兜底）。</div>
       </div>
       <div class="card">
-        <div class="card-head"><h3>播放与代理</h3></div>
+        <div class="card-head"><h2>播放与代理</h2></div>
         <div class="setting-row"><span>极速转码线路（显示 UC 无限转码等）</span><div class="grow"></div><div class="switch" id="swTranscode"></div></div>
         <div class="setting-row">
           <span>代理模式</span><div class="grow"></div>
@@ -71,7 +75,7 @@
         </div>
       </div>
       <div class="card">
-        <div class="card-head"><h3>Emby 服务器</h3><div class="grow"></div><button class="btn sm" id="btnEmbyAdd">＋ 添加服务器</button></div>
+        <div class="card-head"><h2>Emby 服务器</h2><div class="grow"></div><button class="btn sm" id="btnEmbyAdd">＋ 添加服务器</button></div>
         <div id="embyList"></div>
       </div>
     </section>
@@ -80,7 +84,7 @@
     <section class="s-page" id="tab-parses">
       <div class="card">
         <div class="card-head">
-          <h3>解析接口</h3>
+          <h2>解析接口</h2>
           <span class="muted" id="parseCount"></span>
           <div class="grow"></div>
           <button class="btn sm" id="btnParseRefresh">刷新</button>
@@ -94,7 +98,7 @@
         <div class="parse-list" id="parseList"></div>
       </div>
       <div class="card">
-        <div class="card-head"><h3>添加自定义解析</h3><span class="muted" id="parseCustomCount"></span></div>
+        <div class="card-head"><h2>添加自定义解析</h2><span class="muted" id="parseCustomCount"></span></div>
         <div class="parse-add-grid">
           <input class="input" id="parseName" maxlength="80" placeholder="名称（选填）">
           <input class="input" id="parseUrl" aria-label="解析接口地址" placeholder="https://example.com/jx?url=">
@@ -113,7 +117,7 @@
     <section class="s-page" id="tab-app">
       <div class="card">
         <div class="card-head">
-          <h3>TVBox 源配置管理</h3>
+          <h2>TVBox 源配置管理</h2>
           <span class="muted" style="font-size:12px">自动更新</span>
           <select class="input" id="selSrcUpdate" style="width:130px">
             <option value="0">关闭</option>
@@ -161,7 +165,7 @@
         <div class="setting-row"><span>预缓冲时长</span><div class="grow"></div><select class="input" id="selPrebufferMin" style="width:110px"><option value="1">1 分钟</option><option value="3">3 分钟</option><option value="5">5 分钟</option><option value="10">10 分钟</option></select></div>
       </div>
       <div class="card">
-        <div class="card-head"><h3>运行日志</h3></div>
+        <div class="card-head"><h2>运行日志</h2></div>
         <div class="setting-row">
           <span>写入日志文件<em class="muted" style="font-style:normal;font-size:12px">（正常流程只记日志，界面仅提示需要处理的异常）</em></span>
           <div class="grow"></div>
@@ -179,7 +183,7 @@
         <div class="muted tip">日志保存在数据目录的 logs 文件夹，包括 main.log、backend.log 和 play-debug.log，自动轮转并隐藏地址与凭据。</div>
       </div>
       <div class="card">
-        <div class="card-head"><h3>服务状态</h3><div class="grow"></div><button class="btn sm" id="btnRefreshStatus">刷新</button></div>
+        <div class="card-head"><h2>服务状态</h2><div class="grow"></div><button class="btn sm" id="btnRefreshStatus">刷新</button></div>
         <div id="statusHost" class="mono-note"></div>
         <div class="row wrap" style="margin-top:12px">
           <button class="btn sm" id="btnOpenDataDir"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:14px;height:14px"><path d="M3 6a1 1 0 0 1 1-1h5.5l2 2.5H20a1 1 0 0 1 1 1V18a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/></svg> 打开数据目录</button>
@@ -205,7 +209,7 @@
     <section class="s-page" id="tab-controls">
       <div class="card">
         <div class="card-head">
-          <h3>播放条与提示</h3><span class="grow"></span>
+          <h2>播放条与提示</h2><span class="grow"></span>
           <button class="btn sm" id="resetControls" title="恢复本页的默认设置">恢复默认</button>
         </div>
         <div class="setting-row">
@@ -229,11 +233,11 @@
         <div id="durationHint" class="muted">可设置 0.5 至 60 秒。修改会同步到已打开的播放器。</div>
       </div>
       <div class="card">
-        <div class="card-head"><h3>底部播放条</h3></div>
+        <div class="card-head"><h2>底部播放条</h2></div>
         <div id="barItems" class="control-grid"></div>
         <div class="muted tip">隐藏按钮后仍可用快捷键操作。音轨按钮仅在有多条音轨时显示。</div>
         <div class="card-head">
-          <h3>顶部工具栏</h3><span class="grow"></span>
+          <h2>顶部工具栏</h2><span class="grow"></span>
           <label class="control-check"><input type="checkbox" id="showPlaylist">默认展开剧集面板</label>
         </div>
         <div id="titleItems" class="control-grid"></div>
@@ -242,17 +246,17 @@
 
     <!-- ============ 下载管理 ============ -->
     <section class="s-page" id="tab-downloads">
-      <div class="card"><div class="card-head"><h3>视频下载</h3><span class="grow"></span><button id="clearDownloads" class="btn sm">清除历史</button></div>
+      <div class="card"><div class="card-head"><h2>视频下载</h2><span class="grow"></span><button id="clearDownloads" class="btn sm">清除历史</button></div>
       <div class="muted tip">队列按顺序下载。请在退出应用前完成下载，历史仅保留文件名和下载结果。</div><div id="downloadsList"></div></div>
     </section>
     <section class="s-page" id="tab-data">
-      <div class="card"><div class="card-head"><h3>用户数据迁移</h3></div>
+      <div class="card"><div class="card-head"><h2>用户数据迁移</h2></div>
         <div class="muted tip">包含订阅源、收藏、分集进度、搜索历史和偏好。字幕文件与缓存不导出。备份为明文，请妥善保存。</div>
         <label class="setting-row"><input type="checkbox" id="includeAccounts">同时导出后端配置和账号凭据</label>
         <div class="row"><button class="btn primary" id="profileExport">导出迁移备份</button><label class="btn" for="profileImport">导入迁移备份</label><input type="file" hidden id="profileImport" accept=".json"></div>
       </div>
       <div class="card">
-        <div class="card-head"><h3>本地配置（KV 数据库）</h3></div>
+        <div class="card-head"><h2>本地配置（KV 数据库）</h2></div>
         <div class="row">
           <button class="btn" id="btnDbExport">导出配置 JSON</button>
           <button class="btn" id="btnDbDownload">下载 wexfnwconfig.json</button>
@@ -262,7 +266,7 @@
         <div class="muted tip">导入将整体替换当前配置（含网盘 Cookie、站源开关等），请谨慎操作。TVBox Win 与原 TVBox_Web 的 wexfnwconfig.json 结构一致，可直接互导迁移。</div>
       </div>
       <div class="card">
-        <div class="card-head"><h3>WebDAV 云备份</h3></div>
+        <div class="card-head"><h2>WebDAV 云备份</h2></div>
         <div class="row" style="margin-bottom:10px">
           <input class="input grow" id="wdServer" placeholder="WebDAV 服务器（https://dav.example.com/dav）">
         </div>
@@ -279,7 +283,7 @@
         </div>
       </div>
       <div class="card">
-        <div class="card-head"><h3>转存日志</h3><div class="grow"></div><button class="btn sm" id="btnLogsRefresh">刷新</button></div>
+        <div class="card-head"><h2>转存日志</h2><div class="grow"></div><button class="btn sm" id="btnLogsRefresh">刷新</button></div>
         <div id="logsHost"></div>
         <div id="logView" class="mono-note hidden"></div>
       </div>

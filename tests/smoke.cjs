@@ -330,7 +330,7 @@ async function checkSkipSegments(base, profile, settingsWindow) {
       value: { ...settings.value, skipIntro: 18, skipOutro: 24, autoNext: true, nextDelay: 0, preResolveNext: true } }).ok);
     await open();
     await until(win, afterIntro);
-    assert(await run(win, 'btnSkip.offsetWidth>0 && !document.querySelector("#btnLocate")'));
+    assert(await run(win, 'btnSkip.offsetWidth>0 && document.querySelector("#btnLocate")'));
     // 确定性前置状态（1.9.12 按 1.9.8 合并点重推导，1.9.14 放宽等待阈值）：
     // 旧场景停在 50 秒、缓冲边缘约 82 秒，落在预加载策略的网速/缓冲观察区，
     // Windows 上时好时坏。策略细判定由 preload-policy 单元测试覆盖；冒烟只验
@@ -532,7 +532,15 @@ app.whenReady().then(async()=>{
   // 升级场景下遗留的开关不能再启动旧服务。
   profile({ op: 'put', key: 'tvboxw_settings', revision: 0, value: { danmuDefaultOn: true, playerEngine:'browser', muted:true } });
   const appearance='tvboxw_appearance';
-  profile({op:'put',key:appearance,revision:0,value:{
+  await main.loadURL(base+'/');
+  await until(main, "document.body.dataset.skin==='cinema' && document.querySelector('.welcome')");
+  assert(await run(main,`(() => {
+    const secondary = getComputedStyle(document.querySelector('.welcome .btn:not(.primary)'));
+    return secondary.color !== secondary.backgroundColor;
+  })()`), 'welcome secondary button text must be visible');
+  // 首页离开时写入外观，待 pagehide 完成后再模拟旧版存档。
+  await main.loadURL(base+'/assets/icon-192.png');
+  profile({op:'put',key:appearance,revision:profile({op:'get',key:appearance}).revision,value:{
     skin:'classic',cardW:234,view:'list',presets:{classic:{gap:12},ocean:{gap:15}}
   }});
   await main.loadURL(base+'/');
@@ -544,6 +552,33 @@ app.whenReady().then(async()=>{
   await run(main,`localStorage.setItem("tvbox_user_sources",JSON.stringify([{name:"Node",url:"builtin://node"}]));localStorage.setItem('tvbox_active_source_idx','0')`);
   await main.loadURL(base+'/?boot=1');
   await checkHomePreview('Demo', '推荐首页');
+  await until(main, "!!document.querySelector('#spotlight .focus-fav')");
+  assert(await run(main, `(() => {
+    const favorite = document.querySelector('.focus-fav');
+    favorite.focus();
+    favorite.click();
+    if (favorite.getAttribute('aria-pressed')!=='true' || favBadge.textContent!=='1') return false;
+    favorite.click();
+    if (favorite.getAttribute('aria-pressed')!=='false' || !favBadge.hidden) return false;
+    const step = key => document.activeElement.dispatchEvent(new KeyboardEvent('keydown', {key,bubbles:true}));
+    step('ArrowRight');
+    const next = document.querySelector('#spotlight h1').textContent;
+    step('ArrowLeft');
+    return next==='Other' && document.querySelector('#spotlight h1').textContent==='Demo'
+      && document.activeElement.matches('.focus-fav');
+  })()`), 'focus switching and favorite toggle');
+  assert(await run(main, `(() => {
+    const button = document.querySelector('.focus-rotation');
+    const initial = button.title;
+    button.click();
+    const changed = button.title !== initial;
+    btnAppearance.click();
+    const option = document.querySelector('[data-k=autoRotate]');
+    const synced = option.classList.contains('active') === (button.title==='暂停自动轮播');
+    option.click();
+    btnApDone.click();
+    return changed && synced && button.title === initial;
+  })()`), 'carousel pause and appearance preference stay in sync');
   await run(main, `btnSharePlay.click();
     sharePlayInput.value = '分享视频 https://www.aliyundrive.com/s/Example/folder/season?from=app 提取码：aB12';
     sharePlayInput.dispatchEvent(new Event('input'))`);
@@ -580,6 +615,16 @@ app.whenReady().then(async()=>{
   await until(main, "searchGridHost.querySelector('.poster img')?.naturalWidth===192 && !searchGridHost.querySelector('.poster img').dataset.fallbackApplied");
   assert(await run(main, "searchGridHost.querySelectorAll('.vcard')[1].querySelector('.poster img').dataset.fallbackApplied==='1' && searchGridHost.querySelectorAll('.poster-missing')[1].textContent==='B'"));
   assert.deepEqual(await run(main,"[...document.querySelectorAll('#searchGridHost .vname')].map(x=>x.textContent)"),['A','B']);
+  assert(await run(main, `(() => {
+    searchInput.focus();
+    searchInput.dispatchEvent(new Event('input'));
+    searchInput.dispatchEvent(new KeyboardEvent('keydown', { key:'ArrowDown', bubbles:true }));
+    const first = document.activeElement;
+    first.dispatchEvent(new KeyboardEvent('keydown', { key:'Escape', bubbles:true }));
+    return first.classList.contains('sp-term') && first.textContent==='test'
+      && searchHistoryPop.classList.contains('hidden') && document.activeElement===searchInput
+      && searchSubmit.offsetWidth>0;
+  })()`), 'keyboard access to search history and search button');
   await run(main,"document.querySelector('#searchGridHost .vcard').click()");
   assert.equal(await run(main,"document.querySelectorAll('dialog .source-choice').length"),2);
   await run(main, "document.querySelector('dialog[open]').close()");
@@ -821,8 +866,12 @@ app.whenReady().then(async()=>{
   const yearRow = "filterPanel.querySelector('[data-key=year]')";
   const japan = "filterPanel.querySelector('[data-key=country] .fval:last-child')";
   assert(await run(main, "!filterPanel.classList.contains('hidden') && filterPanel.children.length===2"));
+  assert(await run(main, yearRow + ".querySelector('.fval:last-child').offsetWidth>0"));
+  assert(await run(main, yearRow + ".querySelector('.fmore').getAttribute('aria-expanded')==='true'"));
+  await run(main, yearRow + ".querySelector('.fmore').click()");
   assert(await run(main, yearRow + ".querySelector('.fval:last-child').hidden"));
   await run(main, yearRow + ".querySelector('.fmore').click()");
+  assert(await run(main, yearRow + ".querySelector('.fval:last-child').offsetWidth>0"));
   await run(main, yearRow + ".querySelector('.fval:last-child').click()");
   await until(main, "homeGridHost.querySelector('.vname')?.textContent==='影片12015'");
   assert(await run(main, yearRow + ".querySelector('.fval:last-child').offsetWidth>0"));
@@ -1004,6 +1053,15 @@ app.whenReady().then(async()=>{
     if(skin==='cinema') assert.equal(view[3],'22px');
     if(skin==='journal') assert.equal(view[3],'20px');
     if(skin==='ocean') assert.equal(view[3],'15px');
+    if(skin==='cinema') {
+      await until(main,"document.querySelector('.focus-deck.framed')");
+      await run(main,"btnAppearance.click();document.querySelector('#apBg [data-v=black]').click();btnApDone.click()");
+      await until(settings,"document.body.classList.contains('ap-bg-black')");
+      await until(player,"document.body.classList.contains('ap-bg-black')");
+      assert.equal(await run(main,"document.body.classList.contains('ap-bg-light')"), false);
+      await run(main,"btnAppearance.click();btnApReset.click();btnApDone.click()");
+      await until(player,"!document.body.matches('.ap-bg-light,.ap-bg-black')");
+    }
   }
   await run(main,"document.querySelector('#btnAppearance').click();document.querySelector('#apView [data-v=list]').click();document.querySelector('#btnApDone').click()");
   assert.equal(await run(main,"document.querySelector('#spotlight').offsetHeight"),0);
@@ -1011,7 +1069,7 @@ app.whenReady().then(async()=>{
   await main.loadURL(base+'/?restored=1');
   await until(main,"document.body.dataset.skin==='journal' && document.querySelector('.focus-index button')");
   assert.equal(await run(main,"document.body.classList.contains('ap-bg-light')"),true);
-  console.log('PASS cinema migration / three styles / small window nav / cover selection / live sync / isolated preferences / persistence');
+  console.log('PASS cinema default / cinema migration / three styles / small window nav / cover selection / live sync / isolated preferences / persistence');
   // 播放器用独立的临时存储模拟旧版记忆、片源错配、手动机翻和连续换集。
   phases.subtitleCase = true;
   const { subtitleKey } = await import('../renderer/js/player/playback-state.js');
@@ -1315,7 +1373,15 @@ app.whenReady().then(async()=>{
     const { siteKey, resume } = readPayload(new URL(opened).hash);
     return [siteKey, resume.epId, resume.startSeek];
   };
+  assert.equal(await count('#recentShelf .shelf-record'), 0);
+  assert(await run(main, "recentShelf.hidden && historyBadge.textContent==='2'"));
+  await click('#btnAppearance');
+  await click('[data-k=showShelf]');
+  await click('#btnApDone');
   assert.equal(await count('#recentShelf .shelf-record'), 2);
+  await main.loadURL(base+'/?history=restored');
+  await until(main, "!recentShelf.hidden && recentShelf.querySelectorAll('.shelf-record').length === 2");
+  assert.deepEqual(stored().value, sample);
   await click('#navHistory');
   assert.equal(await count('.h-item'), 2);
   assert.equal(await count('.h-episode'), 0);

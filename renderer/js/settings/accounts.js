@@ -23,9 +23,9 @@ async function refreshPans(providerId) {
   for (const p of PROVIDERS) {
     const st = (panStatus.providers && panStatus.providers[p.id]) || {};
     const badge = st.login ? 'ok' : (st.configured && !st.pending ? 'bad' : 'warn');
-    grid.append(el('div', { class: 'prov-card', onclick: () => openProvider(p) },
+    grid.append(el('button', { class: 'prov-card', onclick: () => openProvider(p) },
       el('div', { class: 'pc-head' },
-        el('span', { style: { fontSize: '22px' } }, p.icon),
+        el('span', { class: 'pc-mark', 'aria-hidden':'true' }, p.name.match(/^[A-Za-z0-9]+/)?.[0] || p.name.slice(0, 1)),
         el('span', { class: 'pc-name' }, p.name),
         el('span', { class: `status-badge ${badge}` })),
       el('div', { class: 'pc-state' }, st.state || (st.login ? '已登录' : st.configured ? '已配置但疑似失效' : '未配置'))
@@ -39,7 +39,7 @@ async function refreshPans(providerId) {
 
 function openProvider(p) {
   stopQr();
-  $('#provTitle').textContent = `${p.icon} ${p.name}`;
+  $('#provTitle').textContent = p.name;
   const body = $('#provBody');
   const foot = $('#provFoot');
   body.innerHTML = '';

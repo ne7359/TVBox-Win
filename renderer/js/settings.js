@@ -29,14 +29,21 @@ import { logInfo } from './logger.js';
 // ===================== Tab 切换 =====================
 function gotoTab(anchor) {
   const [tab, provider] = anchor.split('/');
-  $$('.s-tab').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+  $$('.s-tab').forEach(b => {
+    const selected = b.dataset.tab === tab;
+    b.classList.toggle('active', selected);
+    if (selected) {
+      b.setAttribute('aria-current', 'page');
+      $('#settingsTitle').textContent = b.textContent.trim();
+    } else b.removeAttribute('aria-current');
+  });
+  $('#sMain').scrollTop = 0;
   $$('.s-page').forEach(p => p.classList.toggle('active', p.id === `tab-${tab}`));
   location.hash = `tab=${tab}`;
   if (tab === 'pan') refreshPans(provider);
   if (tab === 'sites') { refreshSites(); refreshSettingsRows(); refreshEmby(); }
   if (tab === 'parses') refreshParses();
   if (tab === 'app') { renderAppSrcList(); refreshStatus(); initAppSwitches(); }
-  if (tab === 'controls') $('#sMain').scrollTop = 0;
   if (tab === 'data') refreshWebdav();
   if (tab === 'about') renderAbout();
 }

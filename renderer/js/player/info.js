@@ -98,7 +98,8 @@ export function infoPanel(video, state, details, onOffset) {
   const pin = $('#btnPin');
   if (window.tvboxNative?.pin) pin.onclick = async() => {
     const active = await window.tvboxNative.pin();
-    pin.textContent = active ? '取消置顶' : '置顶';
+    pin.querySelector('span').textContent = pin.title = active ? '取消置顶' : '置顶';
+    pin.setAttribute('aria-pressed', String(active));
     logInfo('Player', active ? '窗口已置顶' : '已取消置顶');
   };
   else pin.hidden = true;

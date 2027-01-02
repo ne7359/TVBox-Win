@@ -1,5 +1,5 @@
 import { el, loadPoster } from '../ui.js';
-import { posterSource } from '../spider.js';
+import { posterSource, searchTitle } from '../spider.js';
 import { I } from '../icons.js';
 
 export function initCards({ openPlayerForVod, performSearch }) {
@@ -68,20 +68,32 @@ export function initCards({ openPlayerForVod, performSearch }) {
   function createVideoCard(item, opts = {}) {
     const name = item.vod_name || '未知';
     const remarks = String(item.vod_remarks || '');
-    const card = el('div', { class: 'vcard', tabindex: 0, role: 'button', title: name });
-    const poster = el('div', { class: 'poster', 'data-hint': `右键 / 长按：全网搜「${name.slice(0, 8)}…」` });
+    const findOnly = !!searchTitle(item);
+    const card = el('div', {
+      class: 'vcard', tabindex: 0, role: 'button',
+      'aria-label': [findOnly ? '搜索 ' + name : name, remarks, opts.siteLabel].filter(Boolean).join('，'),
+      title: name + '\n右键或长按可全网搜索'
+    });
+    const poster = el('div', { class: 'poster' });
     const img = document.createElement('img');
     img.loading = 'lazy';
     loadPoster(img, opts.posters || posterSource(item, opts.site), name);
     poster.append(img, el('span', { class: 'poster-missing', 'aria-hidden': 'true', html: I.filmFrame },
       el('span', {}, name)));
-    if (remarks) poster.append(el('span', { class: 'remarks' }, remarks));
+    if (remarks) {
+      // 紧凑列表把集数、评分放在行尾，不遮挡缩小后的封面。
+      card.dataset.remarks = remarks;
+      poster.append(el('span', { class: 'remarks' }, remarks));
+    }
     if (opts.siteLabel) poster.append(el('span', { class: 'site-tag' }, opts.siteLabel));
-    if (opts.isFav) poster.append(el('span', { class: 'fav-tag' }, '★'));
+    if (!opts.editing) poster.append(el('span', {
+      class: 'poster-action' + (findOnly ? ' search' : ''), html: findOnly ? I.search : I.play, 'aria-hidden': 'true'
+    }));
     card.append(poster);
     card.append(el('div', { class: 'vname' }, name));
     const sub = item.vod_actor || [item.vod_year, item.type_name, item.vod_area].filter(Boolean).join(' · ');
     card.append(el('div', { class: 'vsub' + (!sub && remarks ? ' repeat-remark' : '') }, sub || remarks));
+    if (opts.siteLabel) card.append(el('span', { class: 'source-label ellipsis' }, opts.siteLabel));
     cardData.set(card, { item, site: opts.site || null });
     return card;
   }

@@ -14,6 +14,7 @@ import { initLibrary } from './home/library.js';
 import { initSearch, invalidateBuiltinSites } from './home/search.js';
 import { findVerifiedSite } from './home/verified-site.js';
 import { firstPage, temporaryFailure } from './home/site-request.js';
+import { discoverFilters, nativeGroups } from './home/cms-filters.js';
 import { readHomeCache, writeHomeCache, clearHomeCache, restorePosters } from './home/home-cache.js';
 import { showLiveHealth } from './home/live-health.js';
 import { launchPlayerWindow, resumeInfo } from './player-context.js';
@@ -45,7 +46,18 @@ const state = {
 const content = $('#content');
 const spotlight = createShowcase($('#spotlight'), {
   play: (item, site, url) => openPlayerForVod(item, site, null, url),
-  find: keyword => performSearch(keyword)
+  find: keyword => performSearch(keyword),
+  isFavorite: (item, site, url) => store.isFavorite(site.key || site.name, item.vod_id, sourceOf(site, url)),
+  toggleFavorite(item, site, url) {
+    const added = store.toggleFavorite({
+      siteKey: site.key || site.name, siteName: site.name || site.key, sourceId: sourceOf(site, url),
+      vodId: item.vod_id, vodName: item.vod_name, vodPic: item.vod_pic
+    });
+    if (added === null) return;
+    updateBadges();
+    renderShelf();
+    store.broadcast('fav-updated', {});
+  }
 });
 // 留空：真实版本走 tvboxNative.getAppInfo()（app.getVersion()）——
 // 此前硬编码初值为真值，!appVersion 永不成立，左下角永远显示旧版本号
@@ -97,7 +109,11 @@ function showOfflineNotice(waiting) {
 // ===================== 视图切换 =====================
 function switchView(name, startingSearch = false) {
   state.view = name;
-  $$('.nav-item[data-view]').forEach(b => b.classList.toggle('active', b.dataset.view === name));
+  $$('.nav-item[data-view]').forEach(b => {
+    b.classList.toggle('active', b.dataset.view === name);
+    if (b.dataset.view === name) b.setAttribute('aria-current', 'page');
+    else b.removeAttribute('aria-current');
+  });
   for (const v of ['home', 'search', 'fav', 'history']) {
     const view = $(`#view${v[0].toUpperCase()}${v.slice(1)}`);
     view.classList.toggle('hidden', v !== name);
@@ -109,14 +125,27 @@ function switchView(name, startingSearch = false) {
     }
   }
   content.scrollTop = 0;
-  if (name === 'home') renderShelf();
+  if (name === 'home') { renderShelf(); spotlight.refreshFavorite(); }
   if (name === 'search' && !startingSearch) {
     $('#searchInput').focus();
-    if (!$('#searchGridHost').childElementCount) {
-      $('#searchGridHost').append(el('div', { class: 'empty' },
-        el('div', { class: 'empty-icon', html: I.search }),
-        el('div', { class: 'empty-title' }, '全网搜索'),
-        el('div', { class: 'empty-desc' }, '在上方输入片名，按 Enter 搜索各站点。')));
+    const host = $('#searchGridHost');
+    if (!host.childElementCount || host.querySelector('.search-start')) {
+      const last = store.getSearchHistory();
+      const names = [...new Set($$('#homeGridHost .vname').slice(0, 12).map(node => node.textContent))];
+      const suggestions = el('div', { class: 'search-start' },
+        el('h2', {}, '全网搜索'),
+        el('p', { class:'muted' }, '输入片名按 Enter 搜索，或选择下面的片名。'));
+      for (const [heading, terms] of [['最近搜索', last], ['当前站点', names]]) {
+        if (!terms.length) continue;
+        const row = el('div', { class:'search-terms' });
+        for (const term of terms) row.append(el('button', {
+          class:'chip ellipsis', title:term, onclick: () => performSearch(term)
+        }, term));
+        suggestions.append(el('h3', {}, heading), row);
+      }
+      if (!last.length && !names.length) suggestions.querySelector('p').textContent = '在上方输入片名，按 Enter 搜索各站点。';
+      host.replaceChildren(suggestions);
+      $('#searchHistoryPop').classList.add('hidden');
     }
   }
   if (name === 'fav') renderFavorites();
@@ -180,6 +209,7 @@ function renderSourceMenu() {
 function updateSourcePill() {
   const s = state.sources[state.activeIdx];
   $('#sourceLabel').textContent = s ? (s.name || s.url) : '选择源配置';
+  $('#sourceBtn').title = $('#sourceLabel').textContent;
   $('#footSourceInfo').textContent = s
     ? `${s.name || s.url}${state.config && state.config.stats ? ` · 支持 ${state.config.stats.playable}/${state.config.stats.total} 站` : ''}`
     : '未加载源配置';
@@ -194,7 +224,9 @@ function updateSourcePill() {
 }
 
 // 切源、选站、手动进分类或刷新时，废弃上一轮首页和分页请求。
-function beginSiteLoad() {
+let filterProbe;
+function beginSiteLoad(append = false) {
+  if (!append) filterProbe?.abort();
   state.siteRequest?.abort();
   state.siteRequest = new AbortController();
   return ++state.siteLoadGen;
@@ -452,12 +484,11 @@ function showNoSourceUI() {
   $('#homeNotice').append(el('section', { class: 'welcome' },
     el('div', { class: 'welcome-copy' },
       el('h1', {}, '添加第一个片源'),
-      el('p', {}, '从内置站点开始浏览，或添加自己的 TVBox 订阅。'),
+      el('p', {}, '从内置站点开始选片，或导入自己的 TVBox 订阅。'),
       el('div', { class: 'row wrap' },
-        el('button', { class: 'btn primary', onclick: () => $('#btnAddBuiltin').click() }, '使用内置站点'),
+        el('button', { class: 'btn primary', onclick: () => $('#btnAddBuiltin').click() }, el('span', { html: I.play, 'aria-hidden': 'true' }), '使用内置站点'),
         el('button', { class: 'btn', onclick: openAddSourceModal }, '添加订阅')),
-      el('button', { class: 'welcome-link', onclick: () => $('#btnSharePlay').click() }, '用分享链接播放  →')),
-    el('div', { class: 'welcome-art', 'aria-hidden': 'true' }, el('div'), el('div'), el('div'))
+      el('button', { class: 'welcome-link', onclick: () => $('#btnSharePlay').click() }, el('span', { html: $('#btnSharePlay svg').outerHTML, 'aria-hidden': 'true' }), '用分享链接播放'))
   ));
 }
 
@@ -496,6 +527,7 @@ function renderSiteMenu() {
 
 function updateSitePill() {
   $('#siteLabel').textContent = state.site ? (state.site.name || state.site.key) : '站点';
+  $('#siteBtn').title = $('#siteLabel').textContent;
   $('#siteBtn').disabled = !state.site;
   $('#liveHealth').classList.toggle('hidden', !isLiveSite(state.site));
 }
@@ -551,7 +583,7 @@ $('#btnAddPanSearch').addEventListener('click', () => openPanSourceDialog({
     activateAdded(saved.list, saved.list.length - 1);
   }
 }));
-const closeAppearancePanel = initAppearancePanel(spotlight);
+const closeAppearancePanel = initAppearancePanel(spotlight, () => renderShelf());
 const cards = initCards({ openPlayerForVod, performSearch: kw => performSearch(kw) });
 const { renderVideoCards } = cards;
 const { performSearch, searchInput, getBuiltinSites } = initSearch({ state, currentSites, switchView, cards, openPlayerForVod });
@@ -612,7 +644,9 @@ document.addEventListener('mousedown', (e) => {
 function setHomeNavigation(home) {
   const first = !home.list.length && home.class[0];
   state.classes = home.class;
-  state.filters = home.filters || {};
+  state.filters = Array.isArray(home.filters)
+    ? Object.fromEntries(home.class.map(c => [c.type_id, home.filters]))
+    : home.filters || {};
   state.homeHasContent = !!home.list.length;
   state.tid = first ? first.type_id : '';
   state.tidName = first ? first.type_name || first.type_id : '';
@@ -629,7 +663,10 @@ function displayHome({ home, category }, cached = false) {
   $('#homeGridHost').replaceChildren();
   setHomeNavigation(home);
   if (category) {
+    // 没有独立推荐列表的站点沿用首分类已有数据，不增发请求。
+    if (!isLiveSite(state.site)) spotlight.load(category.list || [], state.site, state.config.sourceUrl);
     renderCategoryPage(category, false);
+    if (!cached) checkCmsFilters(category);
     if (cached) state.pagecount = 1;
     $('#infiniteSentinel').classList.toggle('hidden', state.page >= state.pagecount);
     if (!cached) scheduleMoreCheck();
@@ -752,22 +789,53 @@ function renderEngineBootingCard(gen) {
   }, 1500);
 }
 
+// 仅当分类超过一行才提供展开入口。保留滚轮横向浏览和焦点所在的分类。
+const categoryBar = $('#categoryBar');
+const categoryToggle = $('#categoryToggle');
+function expandCategories(expanded) {
+  categoryBar.classList.toggle('expanded', expanded);
+  categoryToggle.setAttribute('aria-expanded', String(expanded));
+  categoryToggle.title = expanded ? '收起分类' : '展开全部分类';
+}
+function fitCategories() {
+  if (!categoryBar.clientWidth || categoryBar.classList.contains('expanded')) return;
+  categoryToggle.hidden = categoryBar.scrollWidth <= categoryBar.parentElement.clientWidth;
+  const active = categoryBar.querySelector('.active');
+  if (!active) return;
+  const left = active.offsetLeft;
+  if (left < categoryBar.scrollLeft || left + active.offsetWidth > categoryBar.scrollLeft + categoryBar.clientWidth) {
+    categoryBar.scrollLeft = left;
+  }
+}
+categoryToggle.onclick = () => {
+  expandCategories(!categoryBar.classList.contains('expanded'));
+  fitCategories();
+};
+new ResizeObserver(fitCategories).observe(categoryBar);
+
 function renderCategoryBar() {
-  const bar = $('#categoryBar');
+  $('#collectionName').textContent = state.tidName || '精选片库';
+  const bar = categoryBar;
+  const hadFocus = bar.contains(document.activeElement);
+  expandCategories(false);
   bar.innerHTML = '';
   if (state.homeHasContent) {
     bar.append(el('button', {
-      class: `chip ${!state.tid ? 'active' : ''}`,
+      class: `chip ${!state.tid ? 'active' : ''}`, 'aria-pressed': String(!state.tid),
       onclick: () => loadSiteHome()
     }, '推荐首页'));
   }
   for (const c of state.classes) {
     bar.append(el('button', {
-      class: `chip ${state.tid === c.type_id ? 'active' : ''}`,
+      class: `chip ${state.tid === c.type_id ? 'active' : ''}`, 'aria-pressed': String(state.tid === c.type_id),
       onclick: () => loadCategory(c.type_id, c.type_name, {})
     }, c.type_name));
   }
+  fitCategories();
+  if (hadFocus) bar.querySelector('.active')?.focus({ preventScroll: true });
 }
+
+const collapsedFilters = new WeakSet();
 
 function renderFilterPanel() {
   const panel = $('#filterPanel');
@@ -809,10 +877,12 @@ function renderFilterPanel() {
       };
       more.onclick = event => {
         const open = extra[0].hidden;
+        if (open) collapsedFilters.delete(group);
+        else collapsedFilters.add(group);
         expand(open);
         if (open && !event.detail) extra[0].focus();
       };
-      expand(false);
+      expand(!collapsedFilters.has(group));
       row.append(more);
     }
     panel.append(row);
@@ -821,14 +891,46 @@ function renderFilterPanel() {
   panel.classList.toggle('hidden', !panel.childElementCount);
 }
 
+const inferredGroups = new WeakSet();
+const filterCache = new WeakMap();
+
+function checkCmsFilters(data) {
+  const { site, tid, extend } = state;
+  if (!['cms', 'appys'].includes(site?._engine) || !tid || data._gatewayStale ||
+      !data.list.length || Object.keys(extend).length || nativeGroups(state.filters, tid).length) return;
+  const source = state.config.sourceUrl;
+  const cache = filterCache.get(site) || new Map();
+  filterCache.set(site, cache);
+  const apply = ({ native, groups, failed }) => {
+    if (site !== state.site || tid !== state.tid || nativeGroups(state.filters, tid).length) return;
+    const rows = native || groups;
+    if (!failed) cache.set(tid, { native, groups });
+    if (!rows.length) return;
+    if (!native) inferredGroups.add(rows);
+    state.filters = { ...state.filters, [tid]: rows };
+    renderFilterPanel();
+  };
+  if (cache.has(tid)) return apply(cache.get(tid));
+  filterProbe = new AbortController();
+  const { signal } = filterProbe;
+  discoverFilters(data.list, tid, body => spiderCall(site, 'category', body, source, 6500, signal))
+    .then(result => { if (!signal.aborted) apply(result); });
+}
+
 function renderCategoryPage(data, append) {
   const tid = state.tid;
   // 部分站点只在分类第一页下发筛选。按组更新，保留首页及上次请求提供的其他条件。
-  const incoming = Array.isArray(data.filters) ? data.filters : data.filters?.[tid];
-  if (Array.isArray(incoming) && incoming.length) {
+  const incoming = nativeGroups(data.filters, tid);
+  if (incoming.length) {
     const previous = state.filters[tid];
     const merged = new Map();
-    const keep = !data.replaceFilters && Array.isArray(previous) ? previous : [];
+    const keep = !data.replaceFilters && !inferredGroups.has(previous) && Array.isArray(previous) ? previous : [];
+    if (inferredGroups.has(previous)) {
+      filterCache.get(state.site)?.delete(tid);
+      for (const key of Object.keys(state.extend)) {
+        if (!incoming.some(g => g.key === key)) delete state.extend[key];
+      }
+    }
     for (const group of [...keep, ...incoming]) {
       if (group?.key && Array.isArray(group.value) && group.value.length) merged.set(group.key, group);
     }
@@ -884,7 +986,7 @@ function renderCategoryPage(data, append) {
 
 async function loadCategory(tid, tidName, extend, append = false) {
   if (!append) spotlight.clear();
-  const gen = beginSiteLoad();
+  const gen = beginSiteLoad(append);
   if (!state.site) return;
   const started = performance.now();
   let loadedOk = false;
@@ -909,7 +1011,12 @@ async function loadCategory(tid, tidName, extend, append = false) {
     const data = await spiderCall(state.site, 'category', body, state.config.sourceUrl, 22000, state.siteRequest.signal);
     if (gen !== state.siteLoadGen) return;
     if (data._gatewayStale) throw Error('站点暂时不可用，请稍后重试');
+    if (!append && !state.homeHasContent && !Object.keys(extend || {}).length &&
+        tid === state.classes[0]?.type_id && !isLiveSite(state.site)) {
+      spotlight.load(data.list || [], state.site, state.config.sourceUrl);
+    }
     renderCategoryPage(data, append);
+    if (!append) checkCmsFilters(data);
     if (!append) recordSiteHealth(state.site, state.config.sourceUrl, data.list.length ? true : null,
       performance.now() - started, data.list.length ? 'ready' : 'empty');
     loadedOk = true;
@@ -1123,6 +1230,7 @@ function openPlayerForVod(item, siteOverride, resumeFrom = null, sourceUrl = sta
 store.onBroadcast(({ type, data }) => {
   if (type === 'history-updated' || type === 'fav-updated') {
     updateBadges(); renderShelf();
+    if (type === 'fav-updated') spotlight.refreshFavorite();
     if (state.view === 'history') renderHistory();
     if (state.view === 'fav') renderFavorites();
   }
@@ -1205,29 +1313,6 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && state.view !== 'home') switchView('home');
   if (e.key === '/') { e.preventDefault(); searchInput.focus(); }
 });
-
-// ===================== 指针跟随光斑（Fluent reveal，仅海报与主按钮） =====================
-// 事件委托 + rAF 节流：每帧最多向当前悬停的一个元素写 --mx/--my，
-// 伪元素 radial-gradient 重绘范围仅一张海报，无布局抖动。
-(function pointerReveal() {
-  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-  let raf = 0, target = null, lastEvt = null;
-  const apply = () => {
-    raf = 0;
-    if (!target || !lastEvt) return;
-    const r = target.getBoundingClientRect();   // 只读，不强制 layout
-    target.style.setProperty('--mx', (lastEvt.clientX - r.left) + 'px');
-    target.style.setProperty('--my', (lastEvt.clientY - r.top) + 'px');
-  };
-  document.addEventListener('pointermove', (e) => {
-    if (document.body.classList.contains('no-anim')) { target = null; return; }
-    lastEvt = e;
-    const t = e.target.closest ? e.target.closest('.vcard .poster, .btn.primary') : null;
-    target = t;
-    if (target && !raf) raf = requestAnimationFrame(apply);
-  }, { passive: true });
-  document.addEventListener('pointerleave', () => { target = null; }, true);
-})();
 
 // ===================== 启动 =====================
 updateBadges();

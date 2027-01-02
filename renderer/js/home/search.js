@@ -1,6 +1,7 @@
 import { $, el, loadPoster, loadedPoster, skeletonGrid } from '../ui.js';
 import { addResults, chooseSource, isCooling, score, stationId } from './discovery.js';
 import { posterSource, safeFetchJson, spiderCall } from '../spider.js';
+import { I } from '../icons.js';
 import * as store from '../store.js';
 import { logEvent } from '../logger.js';
 
@@ -91,6 +92,7 @@ export function initSearch({ state, currentSites, switchView, cards, openPlayerF
   async function performSearch(kw) {
     kw = String(kw || '').trim();
     if (!kw) return;
+    $('#searchHistoryPop').classList.add('hidden');
     store.addSearchHistory(kw);
     searchFilterAlias = '';   // 新搜索重置源筛选，避免旧筛选把新结果过滤成空
     searchChipsSig = '';
@@ -296,6 +298,8 @@ export function initSearch({ state, currentSites, switchView, cards, openPlayerF
       const img = card.querySelector('.poster img');
       if (old) {
         card.querySelector('.site-tag').textContent = label;
+        card.querySelector('.source-label').textContent = label;
+        card.setAttribute('aria-label', [card.querySelector('.vname').textContent, card.dataset.remarks, label].filter(Boolean).join('，'));
         cardData.get(card).site = best.site;
         if (posters.length) loadPoster(img, posters);
       }
@@ -422,29 +426,52 @@ export function initSearch({ state, currentSites, switchView, cards, openPlayerF
 
   // 搜索框交互
   const searchInput = $('#searchInput');
+  $('#searchSubmit').addEventListener('click', () => performSearch(searchInput.value));
+  $('#searchBox').addEventListener('focusout', e => {
+    if (!e.currentTarget.contains(e.relatedTarget)) $('#searchHistoryPop').classList.add('hidden');
+  });
+  $('#searchBox').addEventListener('keydown', e => {
+    const pop = $('#searchHistoryPop');
+    if (pop.classList.contains('hidden') || e.isComposing || e.keyCode === 229) return;
+    if (e.key === 'Escape') {
+      e.stopPropagation();
+      searchInput.focus();
+      pop.classList.add('hidden');
+    }
+    if (!['ArrowDown', 'ArrowUp'].includes(e.key)) return;
+    const options = [searchInput, ...pop.querySelectorAll('.sp-term')];
+    const next = options.indexOf(e.target) + (e.key === 'ArrowDown' ? 1 : -1);
+    e.preventDefault();
+    options[(next + options.length) % options.length].focus();
+  });
   searchInput.addEventListener('keydown', (e) => {
     // isComposing/keyCode 229：中文输入法组词时按 Enter 是"上屏"不是"搜索"，必须放行
     if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) {
       const kw = searchInput.value.trim();
-      if (kw) { $('#searchHistoryPop').classList.add('hidden'); performSearch(kw); }
+      if (kw) performSearch(kw);
     }
   });
   searchInput.addEventListener('focus', renderSearchHistoryPop);
+  searchInput.addEventListener('click', renderSearchHistoryPop);
   searchInput.addEventListener('input', renderSearchHistoryPop);
   function renderSearchHistoryPop() {
+    if (state.view === 'search' && $('#searchGridHost .search-start') && !searchInput.value) return;
     const pop = $('#searchHistoryPop');
     const list = store.getSearchHistory();
     pop.innerHTML = '';
     if (!list.length) { pop.classList.add('hidden'); return; }
     pop.append(el('div', { class: 'sp-title' }, '最近搜索',
       el('span', { class: 'grow' }),
-      el('span', { style: { cursor: 'pointer' }, onclick: () => { store.clearSearchHistory(); renderSearchHistoryPop(); } }, '清空')));
+      el('button', { onclick: () => { store.clearSearchHistory(); searchInput.focus(); } }, '清空')));
     for (const kw of list) {
-      pop.append(el('div', { class: 'sp-item', onclick: () => { pop.classList.add('hidden'); performSearch(kw); } },
-        el('span', { class: 'grow ellipsis' }, kw),
-        el('span', {
-          class: 'del', onclick: (e) => { e.stopPropagation(); store.removeSearchHistory(kw); renderSearchHistoryPop(); }
-        }, '×')
+      pop.append(el('div', { class: 'sp-item' },
+        el('button', { class: 'sp-term', title: kw, onclick: () => performSearch(kw) },
+          el('span', { html: I.clock, 'aria-hidden': 'true' }),
+          el('span', { class: 'ellipsis' }, kw)),
+        el('button', {
+          class: 'del', 'aria-label': '删除搜索记录 ' + kw, html: I.close,
+          onclick: () => { store.removeSearchHistory(kw); searchInput.focus(); }
+        })
       ));
     }
     pop.classList.remove('hidden');

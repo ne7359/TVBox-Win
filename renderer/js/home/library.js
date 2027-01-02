@@ -1,6 +1,7 @@
 import { $, $$, el, fmtTime, fmtWhen, loadPoster, toast } from '../ui.js';
 import { logInfo } from '../logger.js';
 import { sourceOf, showHealth } from './discovery.js';
+import { episodeLabel } from '../episode-label.js';
 import { drawShelf } from './showcase.js';
 import { playShare } from '../player-context.js';
 import { probeSite } from './site-request.js';
@@ -18,9 +19,10 @@ export function initLibrary({ state, cards, currentSites, switchView, selectSour
 
   function renderShelf() {
     const host = $('#recentShelf');
+    host.replaceChildren();
+    if (host.hidden) return;
     const { history: records, favorites } = store.getLibrary();
     const history = records.map(group => group.records[0]);
-    host.replaceChildren();
     const groups = [
       ['继续观看', history.filter(h => h.currentTime > 5 && (!h.duration || h.currentTime < h.duration - 60)), resumeFromHistory],
       ['最近观看', history, resumeFromHistory], ['最近收藏', favorites, openFavorite]
@@ -67,7 +69,7 @@ export function initLibrary({ state, cards, currentSites, switchView, selectSour
       host.append(el('div', { class: 'empty' },
         el('div', { class: 'empty-icon', html: I.star }),
         el('div', { class: 'empty-title' }, '还没有收藏'),
-        el('div', { class: 'empty-desc' }, '在影片详情页点击 ☆ 即可收藏，收藏按当前源站点关联。')));
+        el('div', { class: 'empty-desc' }, '在首页推荐或播放窗口点击收藏按钮，就能在这里找到影片。')));
       return;
     }
     const grid = el('div', { class: 'grid' });
@@ -75,30 +77,31 @@ export function initLibrary({ state, cards, currentSites, switchView, selectSour
     for (const f of list) {
       const card = createVideoCard(
         { vod_id: f.vodId, vod_name: f.vodName, vod_pic: f.vodPic, vod_remarks: '' },
-        { isFav: true });
+        { editing: host.classList.contains('editing') });
+      card.querySelector('.vsub').textContent = [f.group, f.siteName || f.siteKey].filter(Boolean).join(' · ');
       if (host.classList.contains('editing')) {
         const check = el('input', { type: 'checkbox', 'aria-label': '选择 ' + f.vodName });
         check.item = f;
-        card.style.position = 'relative';
         card.append(check);
         card.addEventListener('click', e => { e.stopImmediatePropagation(); if (e.target !== check) check.checked = !check.checked; }, true);
         grid.append(card); continue;
       }
       // 收藏卡：点击时定位站点再开详情（跳过卡片内按钮）
       card.addEventListener('click', (e) => {
-        if (e.target.closest && e.target.closest('.btn')) return;
+        if (e.target.closest('button')) return;
         e.stopImmediatePropagation();
         openFavorite(f);
       }, true);
-      // 悬浮删除
+      // 海报和列表共用取消收藏入口
       const del = el('button', {
-        class: 'btn sm danger', style: { marginTop: '6px', width: '100%' },
+        class: 'fav-remove', title: '取消收藏', 'aria-label': '取消收藏 ' + f.vodName, html: I.star,
         onclick: (e) => {
           e.stopPropagation();
-          store.toggleFavorite(f);
-          renderFavorites(); updateBadges();
+          if (store.toggleFavorite(f) === null) return;
+          store.broadcast('fav-updated', {});
+          renderFavorites(); updateBadges(); renderShelf();
         }
-      }, '取消收藏');
+      });
       card.append(del);
       grid.append(card);
     }
@@ -182,15 +185,15 @@ export function initLibrary({ state, cards, currentSites, switchView, selectSour
   }
 
   function episodeRow(h) {
-    const label = [h.epName, h.siteName || h.siteKey, h.lineName].filter(Boolean).join(' · ');
+    const label = [episodeLabel(h.epName).title, h.siteName || h.siteKey, h.lineName].filter(Boolean).join(' · ');
     return el('div', { class: 'h-episode' },
-      el('button', { class: 'h-resume', title: label, onclick: () => resumeFromHistory(h) },
+      el('button', { class: 'h-resume', title: h.epName || label, onclick: () => resumeFromHistory(h) },
         el('span', { class: 'ellipsis' }, label),
         el('span', { class: 'muted' }, progressLabel(h))),
       el('button', {
-        class: 'icon-btn', title: '删除此条分集记录', 'aria-label': '删除记录 ' + label,
+        class: 'icon-btn', html:I.close, title: '删除此条分集记录', 'aria-label': '删除记录 ' + label,
         onclick: () => { if (store.removeHistoryItem(h)) refreshHistory(); }
-      }, '✕'));
+      }));
   }
 
   function renderHistory() {
@@ -200,7 +203,7 @@ export function initLibrary({ state, cards, currentSites, switchView, selectSour
     for (const group of store.getLibrary().history) {
       // 搜索旧集数时直接续播命中的一集，清空搜索后回到最近进度。
       const h = q ? group.records.find(item =>
-        [item.vodName, item.siteName, item.epName, item.lineName].join(' ').toLowerCase().includes(q)
+        [item.vodName, item.siteName, item.epName, episodeLabel(item.epName).title, item.lineName].join(' ').toLowerCase().includes(q)
       ) : group.records[0];
       if (h) list.push({ ...group, h });
     }
@@ -214,10 +217,16 @@ export function initLibrary({ state, cards, currentSites, switchView, selectSour
         el('div', { class: 'empty-desc' }, q ? '换个片名、来源或集数试试。' : '开始观影后，播放进度会自动记录在这里，随时续播。')));
       return;
     }
+    const today = new Date(), yesterday = new Date();
+    yesterday.setDate(today.getDate() - 1);
     let day = '';
     for (const { h, key, records } of list) {
       const next = new Date(h.updatedAt).toLocaleDateString();
-      if (day !== next) { day = next; host.append(el('h3', { class: 'h-day' }, day)); }
+      if (day !== next) {
+        day = next;
+        const date = day === today.toLocaleDateString() ? '今天' : day === yesterday.toLocaleDateString() ? '昨天' : day;
+        host.append(el('h3', { class: 'h-day', title: day }, date));
+      }
       const pct = h.duration ? Math.min(100, Math.round((h.currentTime / h.duration) * 100)) : 0;
       const multiple = records.length > 1;
       const group = el('div', { class: 'h-group' });
@@ -230,24 +239,26 @@ export function initLibrary({ state, cards, currentSites, switchView, selectSour
       } }, '分集记录');
       const poster = el('img', { loading: 'lazy', alt: h.vodName || '' });
       loadPoster(poster, h.vodPic, h.vodName);
+      const label = episodeLabel(h.epName);
       const row = el('div', { class: 'h-item' },
         el('div', { class: 'h-poster' }, poster),
         el('div', { class: 'h-info' },
-          el('div', { class: 'h-name ellipsis' }, h.vodName || h.vodId),
-          el('div', { class: 'h-meta' },
-            [h.siteName || h.siteKey, h.lineName, h.epName, progressLabel(h), fmtWhen(h.updatedAt)].filter(Boolean).join(' · ')),
+          el('div', { class: 'h-name ellipsis', title: h.vodName }, h.vodName || h.vodId),
+          el('div', { class: 'h-meta ellipsis', title: h.epName },
+            [label.title, label.meta, h.siteName || h.siteKey, h.lineName].filter(Boolean).join(' · ')),
+          el('div', { class: 'h-stats' }, progressLabel(h), el('span', {}, fmtWhen(h.updatedAt))),
           el('div', { class: 'h-bar' }, el('i', { style: { width: pct + '%' } }))
         ),
         el('div', { class: 'h-actions' },
           toggle,
-          el('button', { class: 'btn sm primary', onclick: () => resumeFromHistory(h) }, '续播'),
+          el('button', { class: 'btn sm primary', onclick: () => resumeFromHistory(h) }, el('span', {html:I.play}), '继续播放'),
           el('button', {
-            class: 'icon-btn', title: multiple ? '删除整部播放历史' : '删除播放记录',
+            class: 'icon-btn', html: I.close, title: multiple ? '删除整部播放历史' : '删除播放记录',
             onclick: () => {
               if (multiple && !confirm(`删除《${h.vodName || h.vodId}》的全部 ${records.length} 条播放记录？`)) return;
               if (multiple ? store.removeHistoryGroup(key) : store.removeHistoryItem(h)) refreshHistory();
             }
-          }, '✕')
+          })
         )
       );
       row.addEventListener('click', e => { if (!e.target.closest('button')) resumeFromHistory(h); });
