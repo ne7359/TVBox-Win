@@ -11,9 +11,21 @@ export function initAppearancePanel(spotlight, renderShelf) {
     applyAppearanceShared(apState);
     $('#recentShelf').hidden = !apState.showShelf;
     spotlight.setRotation(apState.autoRotate);
+    // 松间画报/深海蓝：导航常驻标题栏，放在「服务正常/外观」前面，不再靠点品牌展开侧栏。
+    // 暮色影院：退回原样，导航回左侧栏浮层，工具按钮回第二行顶栏。
     const nav = $('.sidebar');
-    const host = ['ocean'].includes(apState.skin) ? $('.topbar') : $('.app');
-    if (nav.parentElement !== host) host.prepend(nav);
+    const tools = $('.window-tools');
+    const topNav = ['journal', 'ocean'].includes(apState.skin);
+    if (topNav) {
+      const svc = $('#svcStatus');
+      if (nav.parentElement !== svc.parentElement || nav.nextElementSibling !== svc) svc.before(nav);
+      if (tools.parentElement !== svc.parentElement) svc.after(tools);
+    } else {
+      if (nav.parentElement !== $('.app')) $('.app').prepend(nav);
+      if (tools.parentElement !== $('.topbar')) $('.topbar').append(tools);
+    }
+    const brand = $('#brandToggle');
+    if (brand) brand.title = topNav ? 'QTM影视' : '点击展开/收起左侧栏';
     $$('.view-switch button').forEach(btn => btn.setAttribute('aria-pressed', String(btn.dataset.mode === apState.view)));
   }
   function saveAppearance() { saveAndBroadcastAppearance(apState); }

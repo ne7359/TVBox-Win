@@ -1048,6 +1048,22 @@ app.whenReady().then(async()=>{
         document.querySelector('#spotlight').offsetHeight>0, getComputedStyle(document.documentElement).getPropertyValue('--card-gap')];
     })()`);
     assert.equal(view[1],true,'navigation unreachable in '+skin);
+    // 1.9.22：松间/深海蓝导航常驻标题栏且在服务状态前，品牌点击不展开侧栏；暮色影院退回左侧栏原样
+    const navPlace=await run(main,`(()=>{const nav=document.querySelector('.sidebar'),svc=document.querySelector('#svcStatus');
+      return [nav.parentElement.className,nav.nextElementSibling===svc,document.querySelector('#brandToggle').title];})()`);
+    if(skin==='cinema') {
+      assert.equal(navPlace[0],'app','cinema nav should return to sidebar');
+      await run(main,"document.body.classList.add('nav-hidden');document.querySelector('#brandToggle').click()");
+      assert.equal(await run(main,"document.body.classList.contains('nav-hidden')"),false,'cinema brand should expand sidebar');
+      await run(main,"document.body.classList.remove('nav-hidden')");
+    } else {
+      assert.equal(navPlace[0],'titlebar','top nav expected in '+skin);
+      assert.equal(navPlace[1],true,'top nav should sit before service status in '+skin);
+      await run(main,"document.body.classList.add('nav-hidden');document.querySelector('#brandToggle').click()");
+      assert.equal(await run(main,"document.body.classList.contains('nav-hidden')"),true,'brand click must not toggle sidebar in '+skin);
+      assert.equal(await run(main,"document.querySelector('#navHome').getBoundingClientRect().width>0"),true,'top nav stays visible in '+skin);
+      await run(main,"document.body.classList.remove('nav-hidden')");
+    }
     assert.equal(view[2],['cinema','journal'].includes(skin));
     assert.equal(view[0],true,'toolbar overflow in '+skin);
     if(skin==='cinema') assert.equal(view[3],'22px');

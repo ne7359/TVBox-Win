@@ -416,3 +416,65 @@ body[data-skin="journal"] .welcome h1 {font-family:var(--serif);}
   body[data-skin="journal"] .nav-item {padding-inline:9px;}
   body[data-skin]:has(.app) {--pad:20px;}
 }
+
+/* ===== 1.9.22：松间画报/深海蓝顶部导航，暮色影院退回原样 ===== */
+/* 松间/深海蓝：首页/搜索/收藏/历史常驻标题栏，位于「服务正常/外观」前面，布局统一 */
+body:is([data-skin="journal"],[data-skin="ocean"]) #brandToggle {cursor:default;}
+.titlebar .sidebar {
+  position:static;transform:none;box-shadow:none;width:auto;flex:0 1 auto;min-width:0;
+  flex-direction:row;align-items:center;gap:6px;padding:0;margin-left:18px;
+  background:transparent;border:none;-webkit-app-region:no-drag;
+}
+body.nav-hidden .titlebar .sidebar {transform:none;}
+.titlebar .sidebar :is(.side-foot,.side-gap) {display:none;}
+.titlebar .nav-item {
+  width:auto;flex-direction:row;align-items:center;gap:7px;padding:6px 11px;
+  white-space:nowrap;font-size:13.5px;border-radius:8px;text-align:left;
+}
+.titlebar .nav-item svg {width:16px;height:16px;flex-basis:16px;stroke-width:1.8;}
+.titlebar .nav-item.active::before {display:none;}
+.titlebar .sidebar .nav-badge {
+  position:static;margin-left:2px;min-width:16px;padding:0 5px;font-size:10.5px;line-height:16px;
+}
+body[data-skin="journal"] .titlebar .nav-item.active {background:var(--accent);color:var(--on-accent);}
+body[data-skin="journal"] .titlebar .nav-item.active .nav-badge {color:inherit;background:#ffffff2e;}
+body[data-skin="ocean"] .titlebar .nav-item.active {background:var(--accent);color:var(--on-accent);}
+body[data-skin="ocean"] .titlebar .nav-item.active .nav-badge {color:inherit;background:#00000026;}
+@media(max-width:1180px) {
+  .titlebar .sidebar {gap:2px;margin-left:8px;}
+  .titlebar .nav-item {padding-inline:7px;font-size:13px;}
+  .titlebar .nav-item svg {display:none;}
+  #svcStatus {padding-right:8px;}
+}
+
+/* 暮色影院退回 1.9.21 改版前的原样（配色/标题栏/顶栏/分类/卡片区），新功能保留 */
+body[data-skin="cinema"] {--line:#ffffff10;--line-strong:#ffffff21;--text-3:#9499a6;}
+body[data-skin="cinema"].ap-bg-black {--bg-0:#000;--bg-1:#0a0a0a;--bg-2:#101010;--bg-3:#191919;--bg-4:#262626;}
+body[data-skin="cinema"] .brand {font-size:14px;font-weight:600;letter-spacing:.15px;gap:10px;}
+body[data-skin="cinema"] .titlebar {padding-inline:20px 14px;}
+body[data-skin="cinema"] .topbar {padding:14px var(--pad);gap:8px;}
+body[data-skin="cinema"] .searchbox {
+  min-width:110px;height:36px;max-width:none;margin:0 14px;border-radius:20px;padding-inline:14px;
+  background:var(--bg-2);border-color:var(--line);
+}
+body[data-skin="cinema"] .source-pickers .pill-btn {
+  height:36px;max-width:clamp(130px,15vw,224px);background:transparent;border:1px solid var(--line);border-radius:20px;
+}
+body[data-skin="cinema"] .source-pickers .pill-btn:hover {background:var(--bg-2);}
+body[data-skin="cinema"] .source-pickers .dropdown + .dropdown::before {display:none;}
+body[data-skin="cinema"] .topbar .window-tools {margin-left:auto;}
+body[data-skin="cinema"] .topbar .window-tools .icon-btn {height:34px;}
+body[data-skin="cinema"] #btnSharePlay {height:34px;}
+body[data-skin="cinema"] .content {padding:6px var(--pad) 44px;}
+body[data-skin="cinema"] .cate-bar {padding:0 0 15px;gap:clamp(16px,2vw,32px);}
+body[data-skin="cinema"] .cate-bar .chip {font-size:14px;}
+body[data-skin="cinema"] .cate-bar .chip.active {font-size:17px;color:var(--text-1);}
+body[data-skin="cinema"] .view-head h2 {font-size:21px;}
+body[data-skin="cinema"]:not(.ap-bg-light) .nav-item.active {color:color-mix(in srgb,var(--accent) 80%,white);}
+body[data-skin="cinema"] .s-page.active {max-width:1260px;}
+body[data-skin="cinema"] .card {padding:20px 24px;}
+body[data-skin="cinema"] .s-tab.active {box-shadow:inset 3px 0 var(--accent);}
+body[data-skin="cinema"] .ctrls {padding-inline:18px;}
+body[data-skin="cinema"] .ctrls #btnPlay {color:var(--on-accent);background:var(--accent);border-radius:50%;padding:8px;margin-right:6px;}
+body[data-skin="cinema"] .line-chips .chip {border-radius:18px;}
+body[data-skin="cinema"] #spotlight:not(:empty) {margin-inline:0;border-radius:var(--r-lg);}

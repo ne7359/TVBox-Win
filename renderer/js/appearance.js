@@ -2,9 +2,9 @@
 import * as store from './store.js';
 
 export const STYLES = {
-  cinema:  { name:'暮色影院', desc:'窄侧栏', accent:'#ff8158', cardW:152, gap:18, radius:12 },
-  journal: { name:'松间画报', desc:'纸面片单', accent:'#196449', cardW:162, gap:20, radius:5, light:true },
-  ocean:   { name:'深海蓝', desc:'紧凑片库', accent:'#68c7ff', cardW:138, gap:13, radius:7, compact:true },
+  cinema:  { name:'暮色影院', desc:'宽幅焦点 · 橙红', accent:'#ff8158', cardW:152, gap:18, radius:12 },
+  journal: { name:'松间画报', desc:'顶部导航 · 纸面片单', accent:'#196449', cardW:162, gap:20, radius:5, light:true },
+  ocean:   { name:'深海蓝', desc:'顶部导航 · 冰蓝', accent:'#68c7ff', cardW:138, gap:13, radius:7, compact:true },
 };
 const KEYS = ['cardW','gap','radius','bg','accent','view','showSub','hoverLift','anim','spotlight','autoRotate','showShelf'];
 const DEFAULT_SKIN = 'cinema';
