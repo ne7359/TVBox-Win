@@ -1,0 +1,20 @@
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+test('PGS 单像素、画布定位、空白帧清屏',async()=>{
+  const {PgsDecoder,pgsBlockInfo}=await import('../renderer/js/player/pgs.js');
+  const segment=(type,bytes)=>Buffer.from([type,0,bytes.length,...bytes]);
+  const header=[7,128,4,56,0,0,1,128,0,0];
+  const pcs=segment(0x16,[...header,1,0,1,0,0,0,12,0,13]);
+  const palette=segment(0x14,[0,0,1,235,128,128,255]);
+  const object=segment(0x15,[0,1,0,192,0,0,7,0,1,0,1,1,0,0]);
+  const end=segment(0x80,[]);
+  const frame=Buffer.concat([pcs,palette,object,end]);
+  const decoder=new PgsDecoder();
+  assert.equal(pgsBlockInfo(frame).hasData,true);
+  const result=decoder.decode(frame);
+  assert.equal(result.width,1920);
+  assert.equal(result.objects[0].x,12);
+  assert.equal(result.objects[0].y,13);
+  assert.equal(result.objects[0].rgba[3],255);
+  assert.equal(decoder.decode(Buffer.concat([segment(0x16,[...header,0]),end])),null);
+});
