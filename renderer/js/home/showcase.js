@@ -34,7 +34,7 @@ export function createShowcase(host, actions) {
     const findOnly = !!searchTitle(item);
     const main = el('button', { class: 'focus-cover', title: (findOnly ? '搜索 ' : '播放 ') + name, 'data-feature': 'main', onclick: () => actions.play(item, site, source) }, poster);
     const deck = el('div', { class: 'focus-deck' }, main);
-    const cinema = document.body.dataset.skin === 'cinema';
+    const cinema = true; // 1.9.22 首页焦点统一暮色影院这套（模糊背景+三封面+页码），三种外观一致
     if (cinema) {
       const backdrop = cover(item.vod_pic);
       backdrop.className = 'focus-backdrop';

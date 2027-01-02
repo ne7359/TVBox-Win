@@ -9,18 +9,12 @@ export function initAppearancePanel(spotlight) {
   let apState = getAppearanceState({ migrate: true });
   function applyAppearance() {
     applyAppearanceShared(apState);
-    // 1.9.21 顶部导航：松间画报/深海蓝把导航常驻标题栏，放在「服务正常」前面，
+    // 1.9.22 顶部导航统一：三种外观都把导航常驻标题栏，放在「服务正常」前面，
     // 改短名（推荐/搜索/收藏/历史），设置中心只留齿轮图标；品牌点击不再展开侧栏。
-    // 暮色影院保持原样：导航回左侧栏浮层，长名与「设置中心」文字照旧。
     const nav = $('.sidebar');
-    const topNav = ['journal', 'ocean'].includes(apState.skin);
-    if (topNav) {
-      const svc = $('#svcStatus');
-      if (nav.parentElement !== svc.parentElement || nav.nextElementSibling !== svc) svc.before(nav);
-    } else if (nav.parentElement !== $('.app')) $('.app').prepend(nav);
-    const labels = topNav
-      ? { navHome: '推荐', navSearch: '搜索', navFav: '收藏', navHistory: '历史', navSettings: '' }
-      : { navHome: '首页推荐', navSearch: '全网搜索', navFav: '我的收藏', navHistory: '播放历史', navSettings: '设置中心' };
+    const svc = $('#svcStatus');
+    if (nav.parentElement !== svc.parentElement || nav.nextElementSibling !== svc) svc.before(nav);
+    const labels = { navHome: '推荐', navSearch: '搜索', navFav: '收藏', navHistory: '历史', navSettings: '' };
     for (const [id, text] of Object.entries(labels)) {
       const label = document.querySelector('#' + id + ' .nav-label');
       if (label) { label.textContent = text; label.hidden = !text; }
@@ -28,7 +22,7 @@ export function initAppearancePanel(spotlight) {
     const settingsBtn = $('#navSettings');
     if (settingsBtn) { settingsBtn.title = '设置中心'; settingsBtn.setAttribute('aria-label', '设置中心'); }
     const brand = $('#brandToggle');
-    if (brand) brand.title = topNav ? 'QTM影视' : '点击展开/收起左侧栏';
+    if (brand) brand.title = 'QTM影视';
   }
   function saveAppearance() { saveAndBroadcastAppearance(apState); }
   const saveAppearanceDebounced = debounce(() => saveAppearance(), 300);
@@ -96,7 +90,7 @@ export function initAppearancePanel(spotlight) {
   /** 刷新只改 active class / 数值文本 / 色轮当前值，不重建节点 */
   function refreshAppearancePanel() {
     $$('#apStyles button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.style === apState.skin)));
-    $('#apToggles [data-k=spotlight]').hidden = apState.view === 'list' || !['cinema', 'journal'].includes(apState.skin);
+    $('#apToggles [data-k=spotlight]').hidden = apState.view === 'list'; // 1.9.22 三种外观都有首页焦点开关
     const preset = $('#apSwatches [data-v=""]');
     if (preset) preset.style.background = defaultAccent(apState);
     for (const [id, key] of sliders) {

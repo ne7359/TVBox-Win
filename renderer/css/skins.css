@@ -206,7 +206,7 @@ body.has-feature #spotlight:not(:empty) {
 .focus-cover img, .shelf-thumb img {display:block;width:100%;height:100%;object-fit:cover;}
 .focus-cover:focus-visible {outline-offset:-4px;}
 
-body[data-skin="cinema"] #spotlight {
+body[data-skin] #spotlight {
   padding:0 clamp(29px,3.5vw,60px); border-radius:20px; background:#242129;color:#fff;
   box-shadow:inset 0 0 0 1px #ffffff09;
 }
@@ -214,35 +214,35 @@ body[data-skin="cinema"] #spotlight {
   position:absolute;inset:-18%;width:136%;height:136%;object-fit:cover;
   object-position:center 40%;filter:blur(35px) saturate(1.35);opacity:.82;z-index:-2;
 }
-body[data-skin="cinema"] #spotlight::before {
+body[data-skin] #spotlight::before {
   content:"";position:absolute;inset:0;z-index:-1;
   background:linear-gradient(90deg,rgba(14,16,22,.95),rgba(16,18,23,.73) 36%,rgba(16,18,23,.05) 78%,rgba(16,18,23,.4)),
     linear-gradient(0deg,#0e10164a,transparent 75%);
 }
-body[data-skin="cinema"] .focus-info {width:47%;}
-body[data-skin="cinema"] .focus-label {color:color-mix(in srgb,var(--accent) 55%,white);}
-body[data-skin="cinema"] .focus-label b {color:#f1ede7;}
-body[data-skin="cinema"] .focus-meta {color:#eeedf1;}
-body[data-skin="cinema"] .focus-note {color:#dbdade;}
-body[data-skin="cinema"] .focus-actions .btn {border-radius:24px;}
-body[data-skin="cinema"] .find-more {background:#ffffff17;border:1px solid #ffffff36;color:#fff;}
-body[data-skin="cinema"] .find-more:hover {background:#ffffff2b;}
-body[data-skin="cinema"] .focus-deck {
+body[data-skin] .focus-info {width:47%;}
+body[data-skin] .focus-label {color:color-mix(in srgb,var(--accent) 55%,white);}
+body[data-skin] .focus-label b {color:#f1ede7;}
+body[data-skin] .focus-meta {color:#eeedf1;}
+body[data-skin] .focus-note {color:#dbdade;}
+body[data-skin] .focus-actions .btn {border-radius:24px;}
+body[data-skin] .find-more {background:#ffffff17;border:1px solid #ffffff36;color:#fff;}
+body[data-skin] .find-more:hover {background:#ffffff2b;}
+body[data-skin] .focus-deck {
   position:absolute;right:3%;width:45%;height:100%;top:0;
   display:grid;place-items:center;
 }
-body[data-skin="cinema"] .focus-cover {
+body[data-skin] .focus-cover {
   position:absolute; height:88%; max-width:42%;z-index:2;
   border-radius:10px;box-shadow:0 9px 26px #0707136b,0 2px 4px #08092038;
   transition:translate .23s var(--ease-out);
 }
-body[data-skin="cinema"] .focus-cover.wing {
+body[data-skin] .focus-cover.wing {
   height:76%; z-index:1; filter:brightness(.83);
   transform:translateX(var(--shift)) rotate(var(--turn));
 }
-body[data-skin="cinema"] .focus-cover.left {--shift:-82%;--turn:-11deg;}
-body[data-skin="cinema"] .focus-cover.right {--shift:82%;--turn:11deg;}
-body[data-skin="cinema"]:not(.no-lift) .focus-cover:hover {translate:0 -5px; filter:none;}
+body[data-skin] .focus-cover.left {--shift:-82%;--turn:-11deg;}
+body[data-skin] .focus-cover.right {--shift:82%;--turn:11deg;}
+body[data-skin]:not(.no-lift) .focus-cover:hover {translate:0 -5px; filter:none;}
 .focus-pages {position:absolute;display:flex;align-items:center;gap:5px;bottom:18px;left:44%;transform:translateX(-50%);z-index:5;}
 .page-tick {width:14px;height:28px;display:grid;place-items:center;}
 .page-tick::after {content:"";width:100%;height:3px;background:#ffffff61;border-radius:2px;}
@@ -253,17 +253,6 @@ body[data-skin="cinema"]:not(.no-lift) .focus-cover:hover {translate:0 -5px; fil
 .focus-arrow[data-feature=step-1] {margin-left:8px;transform:rotate(180deg);}
 .focus-arrow svg {width:14px;height:14px;}
 
-body.has-feature[data-skin="journal"] #spotlight:not(:empty) {
-  --feature-height:clamp(202px,16.8vw,250px);
-  margin:2px 0 18px; gap:clamp(22px,2.4vw,42px);
-}
-body[data-skin="journal"] .focus-deck {height:94%;order:-1;flex:none;aspect-ratio:2/3;margin-left:2px;}
-body[data-skin="journal"] .focus-cover {height:100%;border-radius:4px;box-shadow:var(--shadow-1);}
-body[data-skin="journal"] .focus-info {flex:1;}
-body[data-skin="journal"] .focus-info h1 {font:700 clamp(30px,2.8vw,46px)/1.25 var(--serif);letter-spacing:2px;}
-body[data-skin="journal"] .focus-label {color:var(--text-2);}
-body[data-skin="journal"] .focus-note {color:var(--text-3);-webkit-line-clamp:1;}
-body[data-skin="journal"] .focus-meta {color:var(--text-2);}
 .focus-index {
   width:28%;max-width:390px;min-width:168px;align-self:center;
   padding-left:clamp(16px,2vw,35px); border-left:1px solid var(--line-strong);
@@ -369,11 +358,10 @@ body[data-skin="journal"] .welcome h1 {font-family:var(--serif);}
 #apOverlay .modal-foot {padding:12px 18px;}
 #apOverlay .modal-body {min-height:0;}
 #apOverlay .ap-chip, #apOverlay .style-choice {transition:background-color .15s, border-color .15s;}
-body[data-skin="cinema"] .focus-info .focus-note {max-width:43em;}
+body[data-skin] .focus-info .focus-note {max-width:43em;}
 @media(max-height:700px) {
-  body.has-feature[data-skin="cinema"] #spotlight:not(:empty) {--feature-height:204px;}
-  body.has-feature[data-skin="journal"] #spotlight:not(:empty) {--feature-height:184px;}
-  .focus-note {display:none;}
+  body.has-feature[data-skin] #spotlight:not(:empty) {--feature-height:204px;}
+    .focus-note {display:none;}
   .focus-info h1 {font-size:30px;margin-block:9px;}
   .focus-actions {margin-top:15px;}
   .focus-pages {bottom:10px;}
@@ -408,33 +396,35 @@ body[data-skin="cinema"] .focus-info .focus-note {max-width:43em;}
   .focus-pages {bottom:14px;}
 }
 
-/* ===== 1.9.21 顶部导航：仅松间画报/深海蓝，暮色影院绝对不动 ===== */
+/* ===== 1.9.22 顶部导航统一：三种外观都常驻标题栏，品牌不再滑出侧栏；首页焦点统一暮色影院这套 ===== */
 /* 导航常驻标题栏，位于「服务正常」前面（外观按钮在下一行顶栏右侧）；品牌不再是侧栏开关 */
-body:is([data-skin="journal"],[data-skin="ocean"]) #brandToggle {cursor:default;}
-body:is([data-skin="journal"],[data-skin="ocean"]) .titlebar .sidebar {
+body[data-skin] #brandToggle {cursor:default;}
+body[data-skin] .titlebar .sidebar {
   position:static;transform:none;box-shadow:none;width:auto;height:auto;flex:0 1 auto;min-width:0;
   flex-direction:row;align-items:center;gap:6px;padding:0;margin-left:18px;
   background:transparent;border:none;-webkit-app-region:no-drag;
 }
-body.nav-hidden:is([data-skin="journal"],[data-skin="ocean"]) .titlebar .sidebar {transform:none;}
-body:is([data-skin="journal"],[data-skin="ocean"]) .titlebar .sidebar :is(.side-foot,.side-gap) {display:none;}
-body:is([data-skin="journal"],[data-skin="ocean"]) .titlebar .nav-item {
+body.nav-hidden[data-skin] .titlebar .sidebar {transform:none;}
+body[data-skin] .titlebar .sidebar :is(.side-foot,.side-gap) {display:none;}
+body[data-skin] .titlebar .nav-item {
   width:auto;flex-direction:row;align-items:center;gap:7px;padding:6px 11px;
   white-space:nowrap;font-size:13.5px;border-radius:8px;text-align:left;letter-spacing:0;
 }
-body:is([data-skin="journal"],[data-skin="ocean"]) .titlebar .nav-item svg {width:16px;height:16px;flex-basis:16px;stroke-width:1.8;}
-body:is([data-skin="journal"],[data-skin="ocean"]) .titlebar .nav-item.active::before {display:none;}
-body:is([data-skin="journal"],[data-skin="ocean"]) .titlebar .nav-item.active {background:var(--accent);color:var(--on-accent);}
-body:is([data-skin="journal"],[data-skin="ocean"]) .titlebar .sidebar .nav-badge {
+body[data-skin] .titlebar .nav-item svg {width:16px;height:16px;flex-basis:16px;stroke-width:1.8;}
+body[data-skin] .titlebar .nav-item.active::before {display:none;}
+body[data-skin] .titlebar .nav-item.active {background:var(--accent);color:var(--on-accent);}
+body[data-skin] .titlebar .sidebar .nav-badge {
   position:static;margin-left:2px;min-width:16px;padding:0 5px;font-size:10.5px;line-height:16px;
 }
-body:is([data-skin="journal"],[data-skin="ocean"]) .titlebar .nav-item.active .nav-badge {color:inherit;background:#ffffff2e;}
+body[data-skin] .titlebar .nav-item.active .nav-badge {color:inherit;background:#ffffff2e;}
+/* 顶部导航不要「搜索」：本来就有搜索框，多余（按钮保留在 DOM 供搜索页高亮逻辑用） */
+body[data-skin] .titlebar #navSearch {display:none;}
 /* 设置中心只留齿轮图标，文字由 JS 隐藏 */
-body:is([data-skin="journal"],[data-skin="ocean"]) .titlebar #navSettings {padding:6px 8px;}
-body:is([data-skin="journal"],[data-skin="ocean"]) .titlebar #navSettings svg {width:18px;height:18px;flex-basis:18px;}
+body[data-skin] .titlebar #navSettings {padding:6px 8px;}
+body[data-skin] .titlebar #navSettings svg {width:18px;height:18px;flex-basis:18px;}
 @media (max-width:1180px) {
-  body:is([data-skin="journal"],[data-skin="ocean"]) .titlebar .sidebar {gap:2px;margin-left:8px;}
-  body:is([data-skin="journal"],[data-skin="ocean"]) .titlebar .nav-item {padding-inline:7px;font-size:13px;}
-  body:is([data-skin="journal"],[data-skin="ocean"]) .titlebar .nav-item svg {display:none;}
-  body:is([data-skin="journal"],[data-skin="ocean"]) .titlebar #navSettings svg {display:block;}
+  body[data-skin] .titlebar .sidebar {gap:2px;margin-left:8px;}
+  body[data-skin] .titlebar .nav-item {padding-inline:7px;font-size:13px;}
+  body[data-skin] .titlebar .nav-item svg {display:none;}
+  body[data-skin] .titlebar #navSettings svg {display:block;}
 }

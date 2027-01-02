@@ -82,7 +82,7 @@ export function applyAppearance(ap) {
   b.toggle('hide-sub',!ap.showSub);
   b.toggle('no-lift',!ap.hoverLift);
   b.toggle('no-anim',!ap.anim);
-  b.toggle('has-feature',ap.spotlight && ap.view==='poster' && ['cinema','journal'].includes(ap.skin));
+  b.toggle('has-feature',ap.spotlight && ap.view==='poster'); // 1.9.22 首页焦点统一暮色影院这套，三种外观都有
   const bar = ap.bg==='default' ? ap.skin : ap.bg;
   if (currentBar!==bar && window.tvboxNative?.setTitleBarTheme) {
     currentBar=bar;

@@ -1305,8 +1305,4 @@ setInterval(async () => {
 }, 60e3);
 
 
-// 暮色影院保持原样：左侧栏默认隐藏，点左上角 QTM影视 滑出/收起，点导航项后自动收起。
-// 松间画报/深海蓝导航常驻顶部（1.9.21），品牌点击不再展开侧栏，点导航不收起。
-const sidebarSkin = () => document.body.dataset.skin === 'cinema';
-$('#brandToggle')?.addEventListener('click', () => { if (sidebarSkin()) document.body.classList.toggle('nav-hidden'); });
-$$('.sidebar .nav-item').forEach(btn => btn.addEventListener('click', () => { if (sidebarSkin()) document.body.classList.add('nav-hidden'); }));
+// 1.9.22 三种外观导航常驻顶部，点左上角 QTM影视 不再滑出侧栏，点导航不收起。
